@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import Sidebar from '@/components/Sidebar'
 import PostenKalender from '@/components/PostenKalender'
 
 interface Props {
@@ -10,7 +11,6 @@ interface Props {
 export default async function KlantKalenderPage({ params }: Props) {
   const { id } = await params
   const supabase = await createClient()
-
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
@@ -27,34 +27,42 @@ export default async function KlantKalenderPage({ params }: Props) {
     .order('post_date')
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center gap-4">
-        <Link href="/dashboard" className="text-sm text-gray-500 hover:text-gray-900">← Dashboard</Link>
-        <span className="text-gray-300">/</span>
-        <h1 className="text-sm font-semibold text-gray-900">{org.name}</h1>
-        <nav className="ml-auto flex gap-2">
-          <Link
-            href={`/klanten/${id}/pilaren`}
-            className="text-xs font-medium text-gray-500 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 px-3 py-1.5 rounded-md transition-colors"
-          >
-            Pilaren
-          </Link>
-        </nav>
-      </header>
+    <div style={{ display: 'flex' }}>
+      <Sidebar role="beheerder" email={user.email ?? ''} activeHref={`/klanten`} />
 
-      <main className="max-w-6xl mx-auto px-6 py-8">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold text-gray-900">Kalender — {org.name}</h2>
-          <Link
-            href={`/klanten/${id}/kalender/nieuw`}
-            className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-          >
-            + Post inplannen
-          </Link>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ background: 'var(--card)', borderBottom: '1px solid var(--hairline)', padding: '20px 32px' }}>
+          <div style={{ fontSize: 12, color: 'var(--purple)', fontWeight: 700, marginBottom: 6, cursor: 'pointer' }}>
+            <Link href="/klanten" style={{ color: 'var(--purple)', textDecoration: 'none' }}>← Klanten</Link>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
+            <div>
+              <h1 style={{ margin: 0, fontSize: 26, color: 'var(--ink)' }}>{org.name}</h1>
+              <div style={{ fontSize: 13, color: 'var(--ink-dim)', marginTop: 4 }}>Kalender, contentpilaren en status</div>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Link href={`/klanten/${id}/pilaren`} style={{
+                background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
+                borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700,
+                textDecoration: 'none',
+              }}>
+                Pilaren
+              </Link>
+              <Link href={`/klanten/${id}/kalender/nieuw`} style={{
+                background: 'var(--purple)', color: '#fff', borderRadius: 9,
+                padding: '10px 16px', fontSize: 13, fontWeight: 700,
+                textDecoration: 'none',
+              }}>
+                + Post inplannen
+              </Link>
+            </div>
+          </div>
         </div>
 
-        <PostenKalender posts={posts ?? []} organizationId={id} isBeheerder={true} />
-      </main>
+        <div style={{ padding: '26px 32px 80px' }}>
+          <PostenKalender posts={posts ?? []} organizationId={id} isBeheerder={true} />
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,87 +1,129 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import Sidebar from '@/components/Sidebar'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
-
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
-
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
   if (profile?.role !== 'beheerder') redirect('/portaal/kalender')
 
   const { data: organizations } = await supabase
     .from('organizations')
-    .select('id, name, logo_url, created_at')
+    .select('id, name, logo_url')
     .order('name')
 
+  const { data: allPosts } = await supabase
+    .from('posts')
+    .select('organization_id, status')
+
+  const postsByOrg: Record<string, { total: number; review: number }> = {}
+  for (const post of allPosts ?? []) {
+    if (!postsByOrg[post.organization_id]) postsByOrg[post.organization_id] = { total: 0, review: 0 }
+    postsByOrg[post.organization_id].total++
+    if (post.status === 'review') postsByOrg[post.organization_id].review++
+  }
+
+  const totalPosts = Object.values(postsByOrg).reduce((s, o) => s + o.total, 0)
+  const totalReview = Object.values(postsByOrg).reduce((s, o) => s + o.review, 0)
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between">
-        <h1 className="text-lg font-bold text-gray-900">ZIVA Social Planning</h1>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-gray-500">{user.email}</span>
-          <form action="/auth/signout" method="post">
-            <button className="text-sm text-gray-500 hover:text-gray-900">Uitloggen</button>
-          </form>
-        </div>
-      </header>
+    <div style={{ display: 'flex' }}>
+      <Sidebar role="beheerder" email={user.email ?? ''} activeHref="/dashboard" />
 
-      <main className="max-w-5xl mx-auto px-6 py-8">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold text-gray-900">Klanten</h2>
-          <Link
-            href="/klanten/nieuw"
-            className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-          >
-            + Klant toevoegen
-          </Link>
-        </div>
-
-        {!organizations || organizations.length === 0 ? (
-          <div className="text-center py-16 text-gray-400">
-            <p className="text-lg mb-2">Nog geen klanten</p>
-            <p className="text-sm">Voeg de eerste klant toe via de knop rechtsboven.</p>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {/* Topbar */}
+        <div style={{
+          background: 'var(--card)', borderBottom: '1px solid var(--hairline)',
+          padding: '20px 32px',
+        }}>
+          <h1 style={{ margin: 0, fontSize: 26, color: 'var(--ink)' }}>Home</h1>
+          <div style={{ fontSize: 13, color: 'var(--ink-dim)', marginTop: 4 }}>
+            Overzicht van alle klanten in ZIVA Social Planning
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {organizations.map(org => (
-              <div key={org.id} className="bg-white rounded-xl border border-gray-100 p-5 hover:shadow-sm transition-shadow">
-                <div className="flex items-center gap-3 mb-4">
-                  {org.logo_url ? (
-                    <img src={org.logo_url} alt={org.name} className="w-10 h-10 rounded-lg object-cover" />
-                  ) : (
-                    <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 font-bold text-sm">
-                      {org.name.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <h3 className="font-medium text-gray-900">{org.name}</h3>
-                </div>
-                <div className="flex gap-2">
-                  <Link
-                    href={`/klanten/${org.id}/kalender`}
-                    className="flex-1 text-center text-xs font-medium text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 py-1.5 rounded-md transition-colors"
-                  >
-                    Kalender
-                  </Link>
-                  <Link
-                    href={`/klanten/${org.id}/pilaren`}
-                    className="flex-1 text-center text-xs font-medium text-gray-600 hover:text-gray-700 bg-gray-50 hover:bg-gray-100 py-1.5 rounded-md transition-colors"
-                  >
-                    Pilaren
-                  </Link>
-                </div>
+        </div>
+
+        <div style={{ padding: '26px 32px 80px' }}>
+          {/* KPI row */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14, marginBottom: 26 }}>
+            {[
+              { num: organizations?.length ?? 0, lbl: 'Actieve klanten' },
+              { num: totalPosts, lbl: 'Geplande posts' },
+              { num: totalReview, lbl: 'Wachten op goedkeuring' },
+            ].map(k => (
+              <div key={k.lbl} style={{ background: 'var(--card)', border: '1px solid var(--hairline)', borderRadius: 14, padding: 18 }}>
+                <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Fraunces, serif' }}>{k.num}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-dim)', marginTop: 2 }}>{k.lbl}</div>
               </div>
             ))}
           </div>
-        )}
-      </main>
+
+          {/* Klanten */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <h2 style={{ margin: 0, fontSize: 15.5, color: 'var(--ink)' }}>Klanten</h2>
+            <Link href="/klanten/nieuw" style={{
+              background: 'var(--purple)', color: '#fff', borderRadius: 9,
+              padding: '10px 16px', fontSize: 13, fontWeight: 700,
+              textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6,
+            }}>
+              + Klant toevoegen
+            </Link>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {!organizations?.length ? (
+              <div style={{ textAlign: 'center', padding: '44px 20px', color: 'var(--ink-dim)', fontSize: 13, border: '1.5px dashed var(--hairline)', borderRadius: 13 }}>
+                Nog geen klanten. Voeg de eerste toe via de knop hierboven.
+              </div>
+            ) : organizations.map(org => {
+              const stats = postsByOrg[org.id] ?? { total: 0, review: 0 }
+              return (
+                <div key={org.id} style={{
+                  background: 'var(--card)', border: '1px solid var(--hairline)',
+                  borderRadius: 14, padding: '18px 22px',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  flexWrap: 'wrap', gap: 16,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
+                    <div style={{
+                      width: 44, height: 44, borderRadius: 11,
+                      background: 'var(--purple-soft)', color: 'var(--purple-dark)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      fontWeight: 800, fontSize: 18, flexShrink: 0, overflow: 'hidden',
+                    }}>
+                      {org.logo_url ? <img src={org.logo_url} alt={org.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : org.name[0]}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Fraunces, serif' }}>{org.name}</div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--ink)' }}>{stats.total}</div>
+                      <div style={{ fontSize: 10, color: 'var(--ink-dim)', textTransform: 'uppercase', letterSpacing: '.04em' }}>Posts</div>
+                    </div>
+                    {stats.review > 0
+                      ? <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 20, background: 'var(--amber-soft)', color: 'var(--amber)' }}>{stats.review} ter goedkeuring</span>
+                      : <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 20, background: 'var(--green-soft)', color: 'var(--green)' }}>Alles verwerkt</span>
+                    }
+                    <Link href={`/klanten/${org.id}/kalender`} style={{
+                      background: 'var(--purple)', color: '#fff', borderRadius: 8,
+                      padding: '7px 12px', fontSize: 12, fontWeight: 700,
+                      textDecoration: 'none',
+                    }}>
+                      Kalender openen →
+                    </Link>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

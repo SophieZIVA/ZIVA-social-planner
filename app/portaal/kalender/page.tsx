@@ -1,18 +1,16 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import Link from 'next/link'
+import Sidebar from '@/components/Sidebar'
 import PostenKalender from '@/components/PostenKalender'
 
 export default async function PortaalKalenderPage() {
   const supabase = await createClient()
-
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
   const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
   if (profile?.role === 'beheerder') redirect('/dashboard')
 
-  // Zoek de organisatie van deze klant
   const { data: membership } = await supabase
     .from('memberships')
     .select('organization_id, organizations(name)')
@@ -21,10 +19,10 @@ export default async function PortaalKalenderPage() {
 
   if (!membership) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center text-gray-500">
-          <p className="text-lg font-medium mb-2">Nog geen organisatie gekoppeld</p>
-          <p className="text-sm">Neem contact op met je beheerder.</p>
+      <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ textAlign: 'center', color: 'var(--ink-dim)' }}>
+          <p style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>Nog geen organisatie gekoppeld</p>
+          <p style={{ fontSize: 13 }}>Neem contact op met je beheerder.</p>
         </div>
       </div>
     )
@@ -41,25 +39,21 @@ export default async function PortaalKalenderPage() {
     .order('post_date')
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-sm font-bold text-gray-900">ZIVA Social Planning</h1>
-          {org && <p className="text-xs text-gray-500">{org.name}</p>}
-        </div>
-        <nav className="flex items-center gap-4">
-          <Link href="/portaal/kalender" className="text-sm font-medium text-blue-600">Kalender</Link>
-          <Link href="/portaal/input" className="text-sm text-gray-500 hover:text-gray-900">Maandelijkse input</Link>
-          <form action="/auth/signout" method="post">
-            <button className="text-sm text-gray-400 hover:text-gray-900">Uitloggen</button>
-          </form>
-        </nav>
-      </header>
+    <div style={{ display: 'flex' }}>
+      <Sidebar role="klant" email={user.email ?? ''} orgName={org?.name} activeHref="/portaal/kalender" />
 
-      <main className="max-w-5xl mx-auto px-6 py-8">
-        <h2 className="text-xl font-semibold text-gray-900 mb-6">Jouw contentkalender</h2>
-        <PostenKalender posts={posts ?? []} organizationId={orgId} isBeheerder={false} />
-      </main>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ background: 'var(--card)', borderBottom: '1px solid var(--hairline)', padding: '20px 32px' }}>
+          <h1 style={{ margin: 0, fontSize: 26, color: 'var(--ink)' }}>Social kalender</h1>
+          <div style={{ fontSize: 13, color: 'var(--ink-dim)', marginTop: 4 }}>
+            Bekijk en keur de aangeleverde posts goed
+          </div>
+        </div>
+
+        <div style={{ padding: '26px 32px 80px' }}>
+          <PostenKalender posts={posts ?? []} organizationId={orgId} isBeheerder={false} />
+        </div>
+      </div>
     </div>
   )
 }

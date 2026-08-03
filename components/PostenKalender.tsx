@@ -22,24 +22,34 @@ interface Props {
   isBeheerder: boolean
 }
 
+const TYPE_COLORS: Record<string, string> = {
+  video: '#4C6FE0',
+  story: '#D6488B',
+  afbeelding: '#1F9E92',
+}
+
 const STATUS_LABELS: Record<string, string> = {
   concept: 'Concept',
-  review: 'Review',
+  review: 'Ter goedkeuring',
   akkoord: 'Akkoord',
   rejected: 'Afgewezen',
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  concept: 'bg-gray-100 text-gray-600',
-  review: 'bg-yellow-100 text-yellow-700',
-  akkoord: 'bg-green-100 text-green-700',
-  rejected: 'bg-red-100 text-red-700',
+const STATUS_ICONS: Record<string, string> = {
+  concept: '📝',
+  review: '⏳',
+  akkoord: '✅',
+  rejected: '✕',
 }
 
-const PLATFORM_LABELS: Record<string, string> = {
-  igfb: 'IG/FB',
-  tiktok: 'TikTok',
+const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
+  concept: { bg: 'var(--gray-soft)', color: 'var(--ink-dim)' },
+  review: { bg: 'var(--amber-soft)', color: 'var(--amber)' },
+  akkoord: { bg: 'var(--green-soft)', color: 'var(--green)' },
+  rejected: { bg: 'var(--rose-soft)', color: 'var(--rose)' },
 }
+
+const PLATFORM_LABELS: Record<string, string> = { igfb: 'IG/FB', tiktok: 'TikTok' }
 
 export default function PostenKalender({ posts, organizationId, isBeheerder }: Props) {
   const [selectedPost, setSelectedPost] = useState<Post | null>(null)
@@ -54,10 +64,8 @@ export default function PostenKalender({ posts, organizationId, isBeheerder }: P
 
   const year = currentMonth.getFullYear()
   const month = currentMonth.getMonth()
-
   const firstDay = new Date(year, month, 1).getDay()
   const daysInMonth = new Date(year, month + 1, 0).getDate()
-  // Start week on Monday
   const startOffset = (firstDay + 6) % 7
 
   const postsByDate: Record<string, Post[]> = {}
@@ -70,10 +78,10 @@ export default function PostenKalender({ posts, organizationId, isBeheerder }: P
   const handleStatusChange = async (post: Post, newStatus: string) => {
     setLoading(true)
     const supabase = createClient()
-    await supabase
-      .from('posts')
-      .update({ status: newStatus, reject_reason: newStatus === 'rejected' ? rejectReason : null })
-      .eq('id', post.id)
+    await supabase.from('posts').update({
+      status: newStatus,
+      reject_reason: newStatus === 'rejected' ? rejectReason : null,
+    }).eq('id', post.id)
     setLoading(false)
     setSelectedPost(null)
     setRejectReason('')
@@ -81,58 +89,88 @@ export default function PostenKalender({ posts, organizationId, isBeheerder }: P
   }
 
   const monthName = currentMonth.toLocaleString('nl-NL', { month: 'long', year: 'numeric' })
+  const today = new Date().toISOString().slice(0, 10)
 
-  const days: (number | null)[] = [...Array(startOffset).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)]
+  const days: (number | null)[] = [
+    ...Array(startOffset).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ]
 
   return (
     <div>
-      <div className="flex items-center gap-4 mb-4">
-        <button
-          onClick={() => setCurrentMonth(new Date(year, month - 1, 1))}
-          className="p-1 hover:bg-gray-100 rounded"
-        >
+      {/* Month nav */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16, background: 'var(--gray-soft)', padding: 4, borderRadius: 10, width: 'fit-content' }}>
+        <button onClick={() => setCurrentMonth(new Date(year, month - 1, 1))}
+          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 13, fontWeight: 700, color: 'var(--ink-dim)', cursor: 'pointer' }}>
           ‹
         </button>
-        <span className="font-medium text-gray-900 capitalize">{monthName}</span>
-        <button
-          onClick={() => setCurrentMonth(new Date(year, month + 1, 1))}
-          className="p-1 hover:bg-gray-100 rounded"
-        >
+        <span style={{ padding: '7px 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 700, background: 'var(--purple)', color: '#fff', textTransform: 'capitalize' }}>
+          {monthName}
+        </span>
+        <button onClick={() => setCurrentMonth(new Date(year, month + 1, 1))}
+          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 13, fontWeight: 700, color: 'var(--ink-dim)', cursor: 'pointer' }}>
           ›
         </button>
       </div>
 
-      <div className="grid grid-cols-7 gap-px bg-gray-200 rounded-xl overflow-hidden border border-gray-200">
+      {/* Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 7, marginBottom: 22 }}>
         {['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'].map(d => (
-          <div key={d} className="bg-gray-50 text-center text-xs font-medium text-gray-500 py-2">
+          <div key={d} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', paddingBottom: 6 }}>
             {d}
           </div>
         ))}
         {days.map((day, i) => {
-          const dateKey = day
-            ? `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-            : null
+          const dateKey = day ? `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}` : null
           const dayPosts = dateKey ? (postsByDate[dateKey] ?? []) : []
+          const isToday = dateKey === today
+          const isEmpty = !day
 
           return (
-            <div
-              key={i}
-              className="bg-white min-h-[80px] p-1.5"
-            >
+            <div key={i} style={{
+              background: isEmpty ? 'transparent' : 'var(--card)',
+              border: isEmpty ? '1px dashed var(--hairline)' : '1px solid var(--hairline)',
+              borderRadius: 11,
+              minHeight: 126,
+              padding: 8,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 5,
+            }}>
               {day && (
                 <>
-                  <span className="text-xs text-gray-400">{day}</span>
-                  <div className="mt-1 space-y-1">
-                    {dayPosts.map(post => (
-                      <button
-                        key={post.id}
-                        onClick={() => setSelectedPost(post)}
-                        className={`w-full text-left text-xs px-1.5 py-1 rounded truncate ${STATUS_COLORS[post.status]}`}
-                      >
-                        {PLATFORM_LABELS[post.platform]} · {post.title}
-                      </button>
-                    ))}
-                  </div>
+                  <span style={{ fontSize: 13, color: isToday ? 'var(--purple)' : 'var(--ink-dim)', fontWeight: isToday ? 800 : 700 }}>
+                    {day}
+                  </span>
+                  {dayPosts.slice(0, 3).map(post => (
+                    <button
+                      key={post.id}
+                      onClick={() => setSelectedPost(post)}
+                      style={{
+                        background: TYPE_COLORS[post.content_type] ?? 'var(--purple)',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: 7,
+                        padding: '4px 7px',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 3,
+                      }}
+                    >
+                      <span style={{ fontSize: 10, opacity: .9, flexShrink: 0 }}>{STATUS_ICONS[post.status]}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{post.title}</span>
+                    </button>
+                  ))}
+                  {dayPosts.length > 3 && (
+                    <span style={{ fontSize: 11, color: 'var(--ink-dim)', fontWeight: 700 }}>+{dayPosts.length - 3} meer</span>
+                  )}
                 </>
               )}
             </div>
@@ -140,89 +178,99 @@ export default function PostenKalender({ posts, organizationId, isBeheerder }: P
         })}
       </div>
 
-      {/* Post detail modal */}
+      {/* Modal */}
       {selectedPost && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setSelectedPost(null)}>
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
-            <div className="flex items-start justify-between mb-4">
+        <div
+          onClick={() => setSelectedPost(null)}
+          style={{
+            position: 'fixed', inset: 0,
+            background: 'rgba(16,20,78,0.45)',
+            zIndex: 100, display: 'flex',
+            alignItems: 'center', justifyContent: 'center', padding: 20,
+          }}
+        >
+          <div onClick={e => e.stopPropagation()} style={{
+            background: '#fff', borderRadius: 16, padding: 24,
+            width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
               <div>
-                <h3 className="font-semibold text-gray-900">{selectedPost.title}</h3>
-                <p className="text-sm text-gray-500 mt-0.5">
+                <h3 style={{ margin: '0 0 4px', fontSize: 17, color: 'var(--ink)' }}>{selectedPost.title}</h3>
+                <div style={{ fontSize: 13, color: 'var(--ink-dim)' }}>
                   {new Date(selectedPost.post_date).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' })}
                   {' · '}{PLATFORM_LABELS[selectedPost.platform]}
                   {' · '}{selectedPost.content_type}
-                </p>
+                </div>
               </div>
-              <span className={`text-xs font-medium px-2 py-1 rounded-full ${STATUS_COLORS[selectedPost.status]}`}>
+              <span style={{
+                ...STATUS_STYLE[selectedPost.status],
+                fontSize: 12, fontWeight: 800, padding: '5px 12px', borderRadius: 20, whiteSpace: 'nowrap',
+              }}>
                 {STATUS_LABELS[selectedPost.status]}
               </span>
             </div>
 
             {selectedPost.pillars && (
-              <p className="text-sm text-gray-600 mb-2">Pilaar: <span className="font-medium">{selectedPost.pillars.name}</span></p>
+              <p style={{ fontSize: 13, color: 'var(--ink-dim)', margin: '0 0 12px' }}>
+                Pilaar: <strong style={{ color: 'var(--ink)' }}>{selectedPost.pillars.name}</strong>
+              </p>
             )}
 
             {selectedPost.caption && (
-              <div className="bg-gray-50 rounded-lg p-3 text-sm text-gray-700 mb-4 whitespace-pre-wrap">
+              <div style={{ background: 'var(--gray-soft)', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: 'var(--ink)', marginBottom: 16, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
                 {selectedPost.caption}
               </div>
             )}
 
             {selectedPost.reject_reason && (
-              <div className="bg-red-50 rounded-lg p-3 text-sm text-red-700 mb-4">
+              <div style={{ background: 'var(--rose-soft)', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: 'var(--rose)', marginBottom: 16 }}>
                 <strong>Reden afwijzing:</strong> {selectedPost.reject_reason}
               </div>
             )}
 
-            {/* Klant kan akkoord geven of afwijzen als status 'review' is */}
+            {/* Klant: akkoord / afwijzen */}
             {!isBeheerder && selectedPost.status === 'review' && (
-              <div className="space-y-3">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <textarea
                   value={rejectReason}
                   onChange={e => setRejectReason(e.target.value)}
                   placeholder="Reden voor afwijzing (optioneel)"
                   rows={2}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  style={{ width: '100%', border: '1px solid var(--hairline)', borderRadius: 9, padding: 9, fontSize: 12.5, resize: 'vertical', fontFamily: 'Inter, sans-serif' }}
                 />
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleStatusChange(selectedPost, 'akkoord')}
-                    disabled={loading}
-                    className="flex-1 bg-green-600 hover:bg-green-700 text-white text-sm font-medium py-2 rounded-lg transition-colors"
-                  >
-                    Akkoord
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button onClick={() => handleStatusChange(selectedPost, 'akkoord')} disabled={loading}
+                    style={{ flex: 1, background: 'var(--green)', color: '#fff', border: 'none', borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                    ✓ Akkoord
                   </button>
-                  <button
-                    onClick={() => handleStatusChange(selectedPost, 'rejected')}
-                    disabled={loading}
-                    className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm font-medium py-2 rounded-lg transition-colors"
-                  >
-                    Afwijzen
+                  <button onClick={() => handleStatusChange(selectedPost, 'rejected')} disabled={loading}
+                    style={{ flex: 1, background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)', borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                    ✕ Afwijzen
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Beheerder kan status wijzigen */}
+            {/* Beheerder: status wissel */}
             {isBeheerder && (
-              <div className="flex gap-2 flex-wrap">
-                {['concept', 'review', 'akkoord', 'rejected'].map(s => (
-                  <button
-                    key={s}
-                    onClick={() => handleStatusChange(selectedPost, s)}
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(['concept', 'review', 'akkoord', 'rejected'] as const).map(s => (
+                  <button key={s} onClick={() => handleStatusChange(selectedPost, s)}
                     disabled={loading || selectedPost.status === s}
-                    className={`text-xs font-medium px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${STATUS_COLORS[s]}`}
-                  >
+                    style={{
+                      ...STATUS_STYLE[s],
+                      border: 'none', borderRadius: 8, padding: '7px 12px',
+                      fontSize: 12, fontWeight: 800, cursor: 'pointer',
+                      opacity: selectedPost.status === s ? .4 : 1,
+                    }}>
                     {STATUS_LABELS[s]}
                   </button>
                 ))}
               </div>
             )}
 
-            <button
-              onClick={() => setSelectedPost(null)}
-              className="mt-4 w-full text-sm text-gray-500 hover:text-gray-900"
-            >
+            <button onClick={() => setSelectedPost(null)}
+              style={{ marginTop: 16, width: '100%', background: 'none', border: 'none', color: 'var(--ink-dim)', fontSize: 13, cursor: 'pointer' }}>
               Sluiten
             </button>
           </div>

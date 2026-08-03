@@ -1,11 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import Link from 'next/link'
+import Sidebar from '@/components/Sidebar'
 import MaandelijksInputForm from '@/components/MaandelijksInputForm'
 
 export default async function PortaalInputPage() {
   const supabase = await createClient()
-
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
@@ -24,7 +23,6 @@ export default async function PortaalInputPage() {
   const org = (Array.isArray(orgRaw) ? orgRaw[0] : orgRaw) as { name: string } | null
   const orgId = membership.organization_id
 
-  // Huidige en komende maand ophalen
   const now = new Date()
   const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   const nextDate = new Date(now.getFullYear(), now.getMonth() + 1, 1)
@@ -39,42 +37,34 @@ export default async function PortaalInputPage() {
   const inputMap = Object.fromEntries((inputs ?? []).map(i => [i.month_key, i]))
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-sm font-bold text-gray-900">ZIVA Social Planning</h1>
-          {org && <p className="text-xs text-gray-500">{org.name}</p>}
-        </div>
-        <nav className="flex items-center gap-4">
-          <Link href="/portaal/kalender" className="text-sm text-gray-500 hover:text-gray-900">Kalender</Link>
-          <Link href="/portaal/input" className="text-sm font-medium text-blue-600">Maandelijkse input</Link>
-          <form action="/auth/signout" method="post">
-            <button className="text-sm text-gray-400 hover:text-gray-900">Uitloggen</button>
-          </form>
-        </nav>
-      </header>
+    <div style={{ display: 'flex' }}>
+      <Sidebar role="klant" email={user.email ?? ''} orgName={org?.name} activeHref="/portaal/input" />
 
-      <main className="max-w-2xl mx-auto px-6 py-8">
-        <h2 className="text-xl font-semibold text-gray-900 mb-2">Maandelijkse input</h2>
-        <p className="text-sm text-gray-500 mb-8">
-          Vertel ons wat er deze maand speelt bij jullie, zodat we de content daarop kunnen afstemmen.
-        </p>
-
-        <div className="space-y-6">
-          <MaandelijksInputForm
-            organizationId={orgId}
-            monthKey={thisMonth}
-            initialInput={inputMap[thisMonth] ?? null}
-            label="Deze maand"
-          />
-          <MaandelijksInputForm
-            organizationId={orgId}
-            monthKey={nextMonth}
-            initialInput={inputMap[nextMonth] ?? null}
-            label="Volgende maand"
-          />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ background: 'var(--card)', borderBottom: '1px solid var(--hairline)', padding: '20px 32px' }}>
+          <h1 style={{ margin: 0, fontSize: 26, color: 'var(--ink)' }}>Input aanleveren</h1>
+          <div style={{ fontSize: 13, color: 'var(--ink-dim)', marginTop: 4 }}>
+            Vertel ons wat er speelt zodat we de content daarop kunnen afstemmen
+          </div>
         </div>
-      </main>
+
+        <div style={{ padding: '26px 32px 80px', maxWidth: 680 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <MaandelijksInputForm
+              organizationId={orgId}
+              monthKey={thisMonth}
+              initialInput={inputMap[thisMonth] ?? null}
+              label="Deze maand"
+            />
+            <MaandelijksInputForm
+              organizationId={orgId}
+              monthKey={nextMonth}
+              initialInput={inputMap[nextMonth] ?? null}
+              label="Volgende maand"
+            />
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

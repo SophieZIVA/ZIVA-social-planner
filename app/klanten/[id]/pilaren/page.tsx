@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
+import Sidebar from '@/components/Sidebar'
 import PilarenKanban from '@/components/PilarenKanban'
 
 interface Props {
@@ -10,7 +11,6 @@ interface Props {
 export default async function PilarenPage({ params }: Props) {
   const { id } = await params
   const supabase = await createClient()
-
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
@@ -21,10 +21,8 @@ export default async function PilarenPage({ params }: Props) {
   if (!org) notFound()
 
   const { data: pillars } = await supabase
-    .from('pillars')
-    .select('id, name, platform, position')
-    .eq('organization_id', id)
-    .order('position')
+    .from('pillars').select('id, name, platform, position')
+    .eq('organization_id', id).order('position')
 
   const pillarIds = pillars?.map(p => p.id) ?? []
   const { data: ideas } = pillarIds.length > 0
@@ -32,25 +30,22 @@ export default async function PilarenPage({ params }: Props) {
     : { data: [] }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center gap-4">
-        <Link href="/dashboard" className="text-sm text-gray-500 hover:text-gray-900">← Dashboard</Link>
-        <span className="text-gray-300">/</span>
-        <Link href={`/klanten/${id}/kalender`} className="text-sm text-gray-500 hover:text-gray-900">{org.name}</Link>
-        <span className="text-gray-300">/</span>
-        <span className="text-sm font-semibold text-gray-900">Contentpilaren</span>
-      </header>
+    <div style={{ display: 'flex' }}>
+      <Sidebar role="beheerder" email={user.email ?? ''} activeHref="/klanten" />
 
-      <main className="px-6 py-8">
-        <div className="flex items-center justify-between mb-6 max-w-6xl mx-auto">
-          <h2 className="text-xl font-semibold text-gray-900">Contentpilaren — {org.name}</h2>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ background: 'var(--card)', borderBottom: '1px solid var(--hairline)', padding: '20px 32px' }}>
+          <div style={{ fontSize: 12, color: 'var(--purple)', fontWeight: 700, marginBottom: 6 }}>
+            <Link href={`/klanten/${id}/kalender`} style={{ color: 'var(--purple)', textDecoration: 'none' }}>← {org.name}</Link>
+          </div>
+          <h1 style={{ margin: 0, fontSize: 26, color: 'var(--ink)' }}>Contentpilaren</h1>
+          <div style={{ fontSize: 13, color: 'var(--ink-dim)', marginTop: 4 }}>{org.name}</div>
         </div>
-        <PilarenKanban
-          organizationId={id}
-          initialPillars={pillars ?? []}
-          initialIdeas={ideas ?? []}
-        />
-      </main>
+
+        <div style={{ padding: '26px 32px 80px' }}>
+          <PilarenKanban organizationId={id} initialPillars={pillars ?? []} initialIdeas={ideas ?? []} />
+        </div>
+      </div>
     </div>
   )
 }
