@@ -1,5 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;0,9..144,800;1,9..144,700&family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root {
   --navy: #10144E;
@@ -21,24 +21,7 @@
 }
 
 @theme inline {
-  --color-navy: var(--navy);
-  --color-purple: var(--purple);
-  --color-purple-soft: var(--purple-soft);
-  --color-purple-dark: var(--purple-dark);
-  --color-bg: var(--bg);
-  --color-card: var(--card);
-  --color-hairline: var(--hairline);
-  --color-ink: var(--ink);
-  --color-ink-dim: var(--ink-dim);
-  --color-green: var(--green);
-  --color-green-soft: var(--green-soft);
-  --color-amber: var(--amber);
-  --color-amber-soft: var(--amber-soft);
-  --color-rose: var(--rose);
-  --color-rose-soft: var(--rose-soft);
-  --color-gray-soft: var(--gray-soft);
-  --font-sans: 'Inter', sans-serif;
-  --font-heading: 'Fraunces', serif;
+  --font-sans: 'Poppins', sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -48,15 +31,11 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: 'Inter', sans-serif;
+  font-family: 'Poppins', sans-serif;
   font-size: 14.5px;
   -webkit-font-smoothing: antialiased;
 }
 
-button, input, select, textarea {
-  font-family: 'Inter', sans-serif;
-}
-
-h1, h2, h3 {
-  font-family: 'Fraunces', serif;
+button, input, select, textarea, h1, h2, h3, h4 {
+  font-family: 'Poppins', sans-serif;
 }

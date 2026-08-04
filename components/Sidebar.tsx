@@ -51,12 +51,12 @@ export default function Sidebar({ role, email, orgName, activeHref }: SidebarPro
           background: 'var(--purple)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           fontWeight: 800, fontSize: 17, flexShrink: 0, overflow: 'hidden',
-          fontFamily: 'Fraunces, serif',
+          fontFamily: 'Poppins, sans-serif',
         }}>
           Z
         </div>
         <div>
-          <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.15, fontFamily: 'Fraunces, serif' }}>{title}</div>
+          <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.15, fontFamily: 'Poppins, sans-serif' }}>{title}</div>
           <div style={{ fontSize: 11, color: '#9EA1C4', marginTop: 1 }}>{subtitle}</div>
         </div>
       </div>

@@ -55,7 +55,7 @@ export default async function DashboardPage() {
               { num: totalReview, lbl: 'Wachten op goedkeuring' },
             ].map(k => (
               <div key={k.lbl} style={{ background: 'var(--card)', border: '1px solid var(--hairline)', borderRadius: 14, padding: 18 }}>
-                <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Fraunces, serif' }}>{k.num}</div>
+                <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>{k.num}</div>
                 <div style={{ fontSize: 12, color: 'var(--ink-dim)', marginTop: 2 }}>{k.lbl}</div>
               </div>
             ))}
@@ -97,7 +97,7 @@ export default async function DashboardPage() {
                       {org.logo_url ? <img src={org.logo_url} alt={org.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : org.name[0]}
                     </div>
                     <div>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Fraunces, serif' }}>{org.name}</div>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>{org.name}</div>
                     </div>
                   </div>
 

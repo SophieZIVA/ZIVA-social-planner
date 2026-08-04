@@ -59,12 +59,12 @@ export default function PilarenKanban({ organizationId, initialPillars, initialI
             onChange={e => setNewPillarName(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && addPillar()}
             placeholder="Naam nieuwe pilaar..."
-            style={{ border: '1px solid var(--hairline)', borderRadius: 9, padding: '8px 10px', fontSize: 13, color: 'var(--ink)', fontFamily: 'Inter, sans-serif' }}
+            style={{ border: '1px solid var(--hairline)', borderRadius: 9, padding: '8px 10px', fontSize: 13, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}
           />
           <select
             value={newPillarPlatform}
             onChange={e => setNewPillarPlatform(e.target.value as 'igfb' | 'tiktok')}
-            style={{ border: '1px solid var(--hairline)', borderRadius: 9, padding: '8px 10px', fontSize: 13, color: 'var(--ink)', fontFamily: 'Inter, sans-serif' }}
+            style={{ border: '1px solid var(--hairline)', borderRadius: 9, padding: '8px 10px', fontSize: 13, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}
           >
             <option value="igfb">Instagram / Facebook</option>
             <option value="tiktok">TikTok</option>
@@ -82,7 +82,7 @@ export default function PilarenKanban({ organizationId, initialPillars, initialI
         if (!platformPillars.length) return null
         return (
           <div key={platform} style={{ marginBottom: 32 }}>
-            <h3 style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', marginBottom: 12, fontFamily: 'Inter, sans-serif' }}>
+            <h3 style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', marginBottom: 12, fontFamily: 'Poppins, sans-serif' }}>
               {PLATFORM_LABELS[platform]}
             </h3>
             <div style={{ display: 'flex', gap: 14, overflowX: 'auto', paddingBottom: 8 }}>
@@ -91,7 +91,7 @@ export default function PilarenKanban({ organizationId, initialPillars, initialI
                 return (
                   <div key={pillar.id} style={{ minWidth: 250, maxWidth: 250, background: 'var(--gray-soft)', borderRadius: 14, padding: 12, flexShrink: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                      <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Fraunces, serif' }}>{pillar.name}</h4>
+                      <h4 style={{ margin: 0, fontSize: 13.5, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>{pillar.name}</h4>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontSize: 10.5, color: 'var(--ink-dim)', background: '#fff', padding: '2px 7px', borderRadius: 20 }}>{pillarIdeas.length}</span>
                         <button onClick={() => deletePillar(pillar.id)}
@@ -123,7 +123,7 @@ export default function PilarenKanban({ organizationId, initialPillars, initialI
                         onChange={e => setNewIdeaText(p => ({ ...p, [pillar.id]: e.target.value }))}
                         onKeyDown={e => e.key === 'Enter' && addIdea(pillar.id)}
                         placeholder="Idee toevoegen..."
-                        style={{ flex: 1, border: '1px dashed #CFCFDA', borderRadius: 9, padding: '7px 9px', fontSize: 12, background: 'transparent', color: 'var(--ink)', fontFamily: 'Inter, sans-serif' }}
+                        style={{ flex: 1, border: '1px dashed #CFCFDA', borderRadius: 9, padding: '7px 9px', fontSize: 12, background: 'transparent', color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}
                       />
                       <button onClick={() => addIdea(pillar.id)}
                         style={{ background: 'none', border: 'none', color: 'var(--purple)', fontSize: 16, fontWeight: 700, cursor: 'pointer', padding: '0 4px' }}>
