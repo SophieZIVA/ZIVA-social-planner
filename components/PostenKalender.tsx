@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
+import { sendPostForReview } from '@/app/actions/posts'
 
 interface Post {
   id: string
@@ -152,17 +153,14 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
   const [error, setError] = useState('')
   const [rejectReason, setRejectReason] = useState('')
 
-  // Caption inline editing
+  // Caption inline editing in view modal
   const [captionEdit, setCaptionEdit] = useState('')
 
-  // Preview overlay
-  const [showPreview, setShowPreview] = useState(false)
-
-  // Image upload state – add modal
+  // Image upload — add modal
   const [addImageFile, setAddImageFile] = useState<File | null>(null)
   const fileRefAdd = useRef<HTMLInputElement>(null)
 
-  // Image upload state – view/edit modal
+  // Image upload — view/edit modal
   const [viewImageFile, setViewImageFile] = useState<File | null>(null)
   const fileRefView = useRef<HTMLInputElement>(null)
 
@@ -212,8 +210,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
   const closeModal = () => {
     setAddDate(null); setSelectedPost(null); setEditingPost(null)
     setDeleteConfirm(false); setError(''); setRejectReason('')
-    setAddImageFile(null); setViewImageFile(null)
-    setCaptionEdit(''); setShowPreview(false)
+    setAddImageFile(null); setViewImageFile(null); setCaptionEdit('')
     setNewPost({ title: '', content_type: 'afbeelding', pillar_id: '', caption: '' })
   }
 
@@ -274,7 +271,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
     e.preventDefault()
     if (!selectedPost || !editingPost) return
     setLoading(true); setError('')
-    const { error } = await supabase.from('posts').update({
+    const { error: saveErr } = await supabase.from('posts').update({
       title: editingPost.title,
       content_type: editingPost.content_type,
       pillar_id: editingPost.pillar_id || null,
@@ -282,8 +279,14 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
       post_date: editingPost.post_date,
       status: editingPost.status,
     }).eq('id', selectedPost.id)
+    if (saveErr) { setError(saveErr.message); setLoading(false); return }
+
+    if (viewImageFile) {
+      const url = await uploadFile(viewImageFile, selectedPost.id)
+      if (url) await supabase.from('posts').update({ image_url: url }).eq('id', selectedPost.id)
+    }
+
     setLoading(false)
-    if (error) { setError(error.message); return }
     closeModal(); router.refresh()
   }
 
@@ -306,12 +309,52 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
     setLoading(false); closeModal(); router.refresh()
   }
 
+  const handleSendForReview = async () => {
+    if (!selectedPost) return
+    setLoading(true); setError('')
+
+    // Upload image if a new file was selected
+    if (viewImageFile) {
+      const url = await uploadFile(viewImageFile, selectedPost.id)
+      if (!url) { setLoading(false); return }
+      await supabase.from('posts').update({ image_url: url }).eq('id', selectedPost.id)
+    }
+
+    // Save caption if changed
+    if (captionEdit !== (selectedPost.caption ?? '')) {
+      await supabase.from('posts').update({ caption: captionEdit || null }).eq('id', selectedPost.id)
+    }
+
+    // Change status and get member emails
+    const result = await sendPostForReview(selectedPost.id, organizationId)
+    setLoading(false)
+
+    if ('error' in result) { setError(result.error); return }
+
+    // Open default mail client with pre-filled email
+    if (result.emails.length > 0) {
+      const postDate = new Date(selectedPost.post_date + 'T12:00:00')
+        .toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
+      const platformLabel = selectedPost.platform === 'igfb' ? 'Instagram / Facebook' : 'TikTok'
+      const subject = encodeURIComponent(`Post ter goedkeuring: ${selectedPost.title}`)
+      const body = encodeURIComponent(
+        `Hoi,\n\nEr staat een nieuwe post klaar ter goedkeuring in ZIVA Social Planner.\n\nPost: ${selectedPost.title}\nPlatform: ${platformLabel}\nDatum: ${postDate}\n\nBekijk en keur de post goed via je portaal:\nhttps://ziva-social-planner.vercel.app/portaal/kalender\n\nMet vriendelijke groet,\nZIVA Social Planning`
+      )
+      const a = document.createElement('a')
+      a.href = `mailto:${result.emails.join(',')}?subject=${subject}&body=${body}`
+      a.click()
+    }
+
+    closeModal(); router.refresh()
+  }
+
   const openEdit = (post: Post) => {
     setEditingPost({
       title: post.title, content_type: post.content_type,
       pillar_id: post.pillar_id ?? '', caption: post.caption ?? '',
       post_date: post.post_date.slice(0, 10), status: post.status,
     })
+    setViewImageFile(null)
   }
 
   const formatDate = (iso: string) =>
@@ -428,7 +471,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                     const cfg = TYPE_CONFIG[post.content_type] ?? TYPE_CONFIG.afbeelding
                     return (
                       <button key={post.id}
-                        onClick={() => { setSelectedPost(post); setEditingPost(null); setCaptionEdit(post.caption ?? ''); setShowPreview(false) }}
+                        onClick={() => { setSelectedPost(post); setEditingPost(null); setCaptionEdit(post.caption ?? '') }}
                         style={{
                           background: cfg.color, color: '#fff', border: 'none',
                           borderRadius: 6, padding: '3px 6px', fontSize: 10.5, fontWeight: 700,
@@ -590,35 +633,41 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
               )}
 
               <div>
-                <label style={labelStyle}>Caption (optioneel)</label>
+                <label style={labelStyle}>Beschrijving / idee (optioneel)</label>
                 <textarea value={newPost.caption}
                   onChange={e => setNewPost(p => ({ ...p, caption: e.target.value }))}
-                  placeholder="Tekst die bij de post hoort…" rows={3}
+                  placeholder="Beschrijf het idee of schrijf direct de caption voor deze post…" rows={3}
                   style={{ ...inputStyle, resize: 'vertical' }} />
               </div>
 
-              {/* Afbeelding / video bij aanmaken */}
-              <div style={{ border: '1px dashed var(--hairline)', borderRadius: 10, padding: 12 }}>
-                <label style={{ ...labelStyle, marginBottom: 8 }}>Afbeelding of video (optioneel)</label>
-                <input type="file" ref={fileRefAdd} accept="image/*,video/*"
-                  onChange={e => setAddImageFile(e.target.files?.[0] ?? null)}
-                  style={{ display: 'none' }} />
-                {addImageFile ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 12, color: 'var(--green)', fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>
-                      ✓ {addImageFile.name}
-                    </span>
-                    <button type="button" onClick={() => setAddImageFile(null)}
-                      style={{ background: 'none', border: 'none', color: 'var(--rose)', fontSize: 12, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
-                      Verwijderen
-                    </button>
-                  </div>
-                ) : (
-                  <button type="button" onClick={() => fileRefAdd.current?.click()}
-                    style={{ background: 'var(--gray-soft)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
-                    📎 Bestand kiezen
-                  </button>
-                )}
+              {/* Afbeelding / video uploaden */}
+              <div>
+                <label style={labelStyle}>Afbeelding of video (optioneel)</label>
+                <div style={{ border: '2px dashed var(--hairline)', borderRadius: 12, padding: '18px 12px', textAlign: 'center' as const }}>
+                  <input type="file" ref={fileRefAdd} accept="image/*,video/*"
+                    onChange={e => setAddImageFile(e.target.files?.[0] ?? null)}
+                    style={{ display: 'none' }} />
+                  {addImageFile ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 12, color: 'var(--green)', fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>
+                        ✓ {addImageFile.name}
+                      </span>
+                      <button type="button" onClick={() => setAddImageFile(null)}
+                        style={{ background: 'none', border: 'none', color: 'var(--rose)', fontSize: 12, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                        Verwijderen
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div style={{ fontSize: 30, marginBottom: 8 }}>📎</div>
+                      <button type="button" onClick={() => fileRefAdd.current?.click()}
+                        style={{ background: 'var(--purple)', color: '#fff', border: 'none', borderRadius: 9, padding: '9px 20px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                        Bestand kiezen
+                      </button>
+                      <p style={{ margin: '8px 0 0', fontSize: 11, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>Afbeelding of video uploaden</p>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {error && <p style={{ color: 'var(--rose)', fontSize: 12, margin: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
@@ -636,275 +685,288 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
         </div>
       )}
 
-      {/* ─── VIEW MODAL ─────────────────────────────────────────────────────── */}
+      {/* ─── VIEW MODAL (split-pane) ─────────────────────────────────────────── */}
       {selectedPost && !editingPost && (
         <div onClick={closeModal} style={{ position: 'fixed', inset: 0, background: 'rgba(16,20,78,.5)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 16, padding: 26, width: '100%', maxWidth: 500, maxHeight: '90vh', overflowY: 'auto' }}>
-            {deleteConfirm ? (
-              <>
-                <h3 style={{ margin: '0 0 10px', color: 'var(--rose)', fontFamily: 'Poppins, sans-serif', fontWeight: 800 }}>Post verwijderen?</h3>
-                <p style={{ color: 'var(--ink-dim)', fontSize: 13, marginBottom: 20, fontFamily: 'Poppins, sans-serif' }}>Deze actie kan niet ongedaan worden gemaakt.</p>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={() => setDeleteConfirm(false)} style={{ flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>Annuleren</button>
-                  <button onClick={handleDelete} disabled={loading} style={{ flex: 1, background: 'var(--rose)', color: '#fff', border: 'none', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif' }}>{loading ? '…' : 'Ja, verwijderen'}</button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, gap: 10 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
-                      <span style={{ fontSize: 20 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '📄'}</span>
-                      <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>{selectedPost.title}</h3>
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
-                      {formatDate(selectedPost.post_date)} · {selectedPost.platform === 'igfb' ? 'Instagram/Facebook' : 'TikTok'} · {TYPE_CONFIG[selectedPost.content_type]?.label ?? selectedPost.content_type}
-                    </div>
+          <div onClick={e => e.stopPropagation()} style={{
+            background: '#fff', borderRadius: 16,
+            width: '100%', maxWidth: 900,
+            maxHeight: '92vh',
+            display: 'flex', overflow: 'hidden',
+            boxShadow: '0 20px 60px rgba(0,0,0,.25)',
+          }}>
+
+            {/* ── LEFT: details & actions ── */}
+            <div style={{ flex: '0 0 420px', padding: 26, overflowY: 'auto', maxHeight: '92vh', borderRight: '1px solid var(--hairline)' }}>
+              {deleteConfirm ? (
+                <>
+                  <h3 style={{ margin: '0 0 10px', color: 'var(--rose)', fontFamily: 'Poppins, sans-serif', fontWeight: 800 }}>Post verwijderen?</h3>
+                  <p style={{ color: 'var(--ink-dim)', fontSize: 13, marginBottom: 20, fontFamily: 'Poppins, sans-serif' }}>Deze actie kan niet ongedaan worden gemaakt.</p>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button onClick={() => setDeleteConfirm(false)} style={{ flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>Annuleren</button>
+                    <button onClick={handleDelete} disabled={loading} style={{ flex: 1, background: 'var(--rose)', color: '#fff', border: 'none', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif' }}>{loading ? '…' : 'Ja, verwijderen'}</button>
                   </div>
-                  <span style={{ ...STATUS_STYLE[selectedPost.status], fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 20, whiteSpace: 'nowrap', flexShrink: 0, fontFamily: 'Poppins, sans-serif' }}>
-                    {STATUS_LABELS[selectedPost.status]}
-                  </span>
-                </div>
-
-                {selectedPost.pillars && (
-                  <p style={{ fontSize: 12.5, color: 'var(--ink-dim)', margin: '0 0 12px', fontFamily: 'Poppins, sans-serif' }}>
-                    Pilaar: <strong style={{ color: 'var(--ink)' }}>{selectedPost.pillars.name}</strong>
-                  </p>
-                )}
-
-                {/* Caption — editable for beheerder, static for klant */}
-                <div style={{ marginBottom: 14 }}>
-                  {isBeheerder ? (
-                    <>
-                      <label style={{ ...labelStyle, marginBottom: 6 }}>Caption</label>
-                      <textarea
-                        value={captionEdit}
-                        onChange={e => setCaptionEdit(e.target.value)}
-                        placeholder="Voeg een caption toe…"
-                        rows={3}
-                        style={{ ...inputStyle, resize: 'vertical' }}
-                      />
-                      {captionEdit !== (selectedPost.caption ?? '') && (
-                        <button onClick={handleSaveCaption} disabled={loading}
-                          style={{ marginTop: 6, background: 'var(--purple)', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif' }}>
-                          {loading ? '…' : '💾 Caption opslaan'}
-                        </button>
-                      )}
-                    </>
-                  ) : selectedPost.caption ? (
-                    <div style={{ background: 'var(--gray-soft)', borderRadius: 10, padding: '11px 13px', fontSize: 13, color: 'var(--ink)', whiteSpace: 'pre-wrap', lineHeight: 1.6, fontFamily: 'Poppins, sans-serif' }}>
-                      {selectedPost.caption}
+                </>
+              ) : (
+                <>
+                  {/* Post header */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14, gap: 10 }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <span style={{ fontSize: 20 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '📄'}</span>
+                        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>{selectedPost.title}</h3>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+                        {formatDate(selectedPost.post_date)} · {selectedPost.platform === 'igfb' ? 'Instagram/Facebook' : 'TikTok'}
+                      </div>
                     </div>
-                  ) : null}
-                </div>
+                    <span style={{ ...STATUS_STYLE[selectedPost.status], fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 20, whiteSpace: 'nowrap', flexShrink: 0, fontFamily: 'Poppins, sans-serif' }}>
+                      {STATUS_LABELS[selectedPost.status]}
+                    </span>
+                  </div>
 
-                {selectedPost.image_url && (
+                  {selectedPost.pillars && (
+                    <p style={{ fontSize: 12.5, color: 'var(--ink-dim)', margin: '0 0 12px', fontFamily: 'Poppins, sans-serif' }}>
+                      Pilaar: <strong style={{ color: 'var(--ink)' }}>{selectedPost.pillars.name}</strong>
+                    </p>
+                  )}
+
+                  {/* Caption — editable for beheerder, static for klant */}
                   <div style={{ marginBottom: 14 }}>
-                    <img src={selectedPost.image_url} alt="Post afbeelding"
-                      style={{ width: '100%', borderRadius: 10, maxHeight: 220, objectFit: 'cover' }} />
+                    <label style={{ ...labelStyle, marginBottom: 6 }}>Caption</label>
+                    {isBeheerder ? (
+                      <>
+                        <textarea
+                          value={captionEdit}
+                          onChange={e => setCaptionEdit(e.target.value)}
+                          placeholder="Schrijf hier de caption voor deze post…"
+                          rows={4}
+                          style={{ ...inputStyle, resize: 'vertical' }}
+                        />
+                        {captionEdit !== (selectedPost.caption ?? '') && (
+                          <button onClick={handleSaveCaption} disabled={loading}
+                            style={{ marginTop: 6, background: 'var(--purple)', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif' }}>
+                            {loading ? '…' : '💾 Caption opslaan'}
+                          </button>
+                        )}
+                      </>
+                    ) : selectedPost.caption ? (
+                      <div style={{ background: 'var(--gray-soft)', borderRadius: 10, padding: '11px 13px', fontSize: 13, color: 'var(--ink)', whiteSpace: 'pre-wrap', lineHeight: 1.6, fontFamily: 'Poppins, sans-serif' }}>
+                        {selectedPost.caption}
+                      </div>
+                    ) : (
+                      <p style={{ color: 'var(--ink-dim)', fontSize: 13, fontStyle: 'italic', margin: 0, fontFamily: 'Poppins, sans-serif' }}>Nog geen caption.</p>
+                    )}
                   </div>
-                )}
 
-                {/* Preview knop */}
-                <button onClick={() => setShowPreview(true)}
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, background: 'var(--gray-soft)', border: '1px solid var(--hairline)', borderRadius: 9, padding: '9px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', color: 'var(--ink)', fontFamily: 'Poppins, sans-serif', marginBottom: 14 }}>
-                  📱 Bekijk als {selectedPost.platform === 'igfb' ? 'Instagram' : 'TikTok'} post
-                </button>
-
-                {selectedPost.reject_reason && (
-                  <div style={{ background: 'var(--rose-soft)', borderRadius: 10, padding: '10px 13px', fontSize: 13, color: 'var(--rose)', marginBottom: 14, fontFamily: 'Poppins, sans-serif' }}>
-                    <strong>Reden afwijzing:</strong> {selectedPost.reject_reason}
-                  </div>
-                )}
-
-                {/* Klant: goedkeuren/afwijzen */}
-                {!isBeheerder && selectedPost.status === 'review' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)}
-                      placeholder="Reden voor afwijzing (optioneel)" rows={2}
-                      style={{ width: '100%', border: '1px solid var(--hairline)', borderRadius: 9, padding: 9, fontSize: 13, resize: 'vertical', fontFamily: 'Poppins, sans-serif', boxSizing: 'border-box' }} />
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button onClick={() => handleStatusChange(selectedPost, 'akkoord')} disabled={loading}
-                        style={{ flex: 1, background: 'var(--green)', color: '#fff', border: 'none', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>✓ Akkoord</button>
-                      <button onClick={() => handleStatusChange(selectedPost, 'rejected')} disabled={loading}
-                        style={{ flex: 1, background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>✕ Afwijzen</button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Beheerder acties */}
-                {isBeheerder && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-
-                    {/* Afbeelding / video uploaden of vervangen */}
-                    <div style={{ border: '1px solid var(--hairline)', borderRadius: 12, padding: 14, background: 'var(--gray-soft)' }}>
-                      <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
+                  {/* Image upload — beheerder only */}
+                  {isBeheerder && (
+                    <div style={{ border: '1px solid var(--hairline)', borderRadius: 12, padding: 14, marginBottom: 14, background: 'var(--gray-soft)' }}>
+                      <p style={{ margin: '0 0 10px', fontSize: 12.5, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
                         📎 {selectedPost.image_url ? 'Afbeelding / video vervangen' : 'Afbeelding of video toevoegen'}
                       </p>
-                      {!selectedPost.image_url && (
-                        <p style={{ margin: '0 0 10px', fontSize: 11.5, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
-                          Upload de definitieve afbeelding of video en stuur daarna ter goedkeuring naar de klant.
-                        </p>
-                      )}
                       <input type="file" ref={fileRefView} accept="image/*,video/*"
                         onChange={e => setViewImageFile(e.target.files?.[0] ?? null)}
                         style={{ display: 'none' }} />
                       {viewImageFile ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 12, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>{viewImageFile.name}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' as const }}>
+                          <span style={{ fontSize: 12, color: 'var(--green)', fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>✓ {viewImageFile.name}</span>
                           <button onClick={() => handleViewImageUpload(false)} disabled={loading}
-                            style={{ background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif', whiteSpace: 'nowrap' }}>
+                            style={{ background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif', whiteSpace: 'nowrap' as const }}>
                             {loading ? '…' : 'Alleen opslaan'}
-                          </button>
-                          <button onClick={() => handleViewImageUpload(true)} disabled={loading}
-                            style={{ background: 'var(--purple)', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', fontFamily: 'Poppins, sans-serif', whiteSpace: 'nowrap' }}>
-                            {loading ? '…' : 'Uploaden & ter goedkeuring'}
                           </button>
                         </div>
                       ) : (
-                        <button onClick={() => fileRefView.current?.click()}
-                          style={{ background: '#fff', border: '1px solid var(--hairline)', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
-                          Bestand kiezen
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <button onClick={() => fileRefView.current?.click()}
+                            style={{ background: '#fff', border: '1px solid var(--hairline)', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
+                            Bestand kiezen
+                          </button>
+                          {selectedPost.image_url && (
+                            <span style={{ fontSize: 11, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>✓ Afbeelding aanwezig</span>
+                          )}
+                        </div>
                       )}
                       {error && <p style={{ color: 'var(--rose)', fontSize: 12, marginTop: 8, marginBottom: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
                     </div>
+                  )}
 
-                    {/* Ter goedkeuring sturen */}
-                    {(selectedPost.status === 'concept' || selectedPost.status === 'rejected') && (
-                      <button onClick={() => handleStatusChange(selectedPost, 'review')} disabled={loading}
-                        style={{ background: 'var(--amber-soft)', color: 'var(--amber)', border: '1px solid var(--amber)', borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
-                        ⏳ Ter goedkeuring sturen (zonder nieuw bestand)
-                      </button>
-                    )}
-
-                    {selectedPost.status === 'akkoord' && (
-                      <button onClick={() => handleStatusChange(selectedPost, 'concept')} disabled={loading}
-                        style={{ background: 'var(--gray-soft)', color: 'var(--ink-dim)', border: 'none', borderRadius: 9, padding: '9px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
-                        ↩ Terugzetten naar concept
-                      </button>
-                    )}
-
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button onClick={() => openEdit(selectedPost)}
-                        style={{ flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 9, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
-                        ✏️ Bewerken
-                      </button>
-                      <button onClick={() => setDeleteConfirm(true)}
-                        style={{ background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)', borderRadius: 9, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
-                        🗑️
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <button onClick={closeModal} style={{ marginTop: 16, width: '100%', background: 'none', border: 'none', color: 'var(--ink-dim)', fontSize: 13, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
-                  Sluiten
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ─── PLATFORM PREVIEW OVERLAY ──────────────────────────────────────── */}
-      {selectedPost && showPreview && (
-        <div onClick={() => setShowPreview(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.88)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-            <p style={{ color: 'rgba(255,255,255,.55)', fontSize: 12, fontFamily: 'Poppins, sans-serif', margin: 0 }}>
-              Preview — klik buiten de kaart om te sluiten
-            </p>
-
-            {selectedPost.platform === 'igfb' ? (
-              /* ── Instagram mockup ── */
-              <div style={{ background: '#fff', borderRadius: 4, width: 340, overflow: 'hidden', boxShadow: '0 8px 40px rgba(0,0,0,.5)' }}>
-                {/* Header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderBottom: '1px solid #efefef' }}>
-                  <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'linear-gradient(135deg,#f9a825,#e91e63,#9c27b0)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 800, color: '#fff', flexShrink: 0 }}>
-                    {(orgName ?? 'Z').charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#000', fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>{orgName ?? 'organisatie'}</div>
-                    <div style={{ fontSize: 10, color: '#8e8e8e', fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>Gesponsord</div>
-                  </div>
-                  <div style={{ marginLeft: 'auto', fontSize: 18, color: '#262626', letterSpacing: 2 }}>···</div>
-                </div>
-                {/* Image */}
-                <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#efefef', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {selectedPost.image_url ? (
-                    <img src={selectedPost.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: '#8e8e8e' }}>
-                      <span style={{ fontSize: 40 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🖼️'}</span>
-                      <span style={{ fontSize: 11, fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>Nog geen afbeelding geüpload</span>
+                  {/* Reject reason */}
+                  {selectedPost.reject_reason && (
+                    <div style={{ background: 'var(--rose-soft)', borderRadius: 10, padding: '10px 13px', fontSize: 13, color: 'var(--rose)', marginBottom: 14, fontFamily: 'Poppins, sans-serif' }}>
+                      <strong>Reden afwijzing:</strong> {selectedPost.reject_reason}
                     </div>
                   )}
-                </div>
-                {/* Action icons */}
-                <div style={{ padding: '10px 12px 4px' }}>
-                  <div style={{ display: 'flex', gap: 14, marginBottom: 8, fontSize: 22, color: '#262626' }}>
-                    <span title="Vind ik leuk">♡</span>
-                    <span title="Reageren">💬</span>
-                    <span title="Doorsturen">↗</span>
-                    <span style={{ marginLeft: 'auto' }} title="Opslaan">🔖</span>
-                  </div>
-                  <div style={{ fontSize: 13, color: '#262626', lineHeight: 1.5, fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>
-                    <strong>{orgName ?? 'organisatie'} </strong>
-                    <span style={{ whiteSpace: 'pre-wrap' }}>
-                      {(captionEdit || selectedPost.caption)
-                        ? (captionEdit || selectedPost.caption)
-                        : <span style={{ color: '#8e8e8e', fontStyle: 'italic' }}>Nog geen caption…</span>
-                      }
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#8e8e8e', marginTop: 6, marginBottom: 10, fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>
-                    {new Date(selectedPost.post_date + 'T12:00:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }).toUpperCase()}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              /* ── TikTok mockup ── */
-              <div style={{ width: 270, height: 480, borderRadius: 14, overflow: 'hidden', position: 'relative', background: '#000', boxShadow: '0 8px 40px rgba(0,0,0,.6)' }}>
-                {selectedPost.image_url ? (
-                  <img src={selectedPost.image_url} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .85 }} />
-                ) : (
-                  <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#111' }}>
-                    <span style={{ fontSize: 52 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🎥'}</span>
-                  </div>
-                )}
-                {/* Gradient overlay */}
-                <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 35%, rgba(0,0,0,.75) 100%)' }} />
-                {/* Right-side icons */}
-                <div style={{ position: 'absolute', right: 10, bottom: 110, display: 'flex', flexDirection: 'column', gap: 20, alignItems: 'center' }}>
-                  {[{ icon: '❤️', count: '847' }, { icon: '💬', count: '234' }, { icon: '↗', count: '93' }].map(({ icon, count }) => (
-                    <div key={icon} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                      <span style={{ fontSize: 26 }}>{icon}</span>
-                      <span style={{ fontSize: 10, color: '#fff', fontWeight: 700, fontFamily: 'Poppins, sans-serif' }}>{count}</span>
-                    </div>
-                  ))}
-                  <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'linear-gradient(135deg,#69c9d0,#ee1d52)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 800, color: '#fff', flexShrink: 0, border: '2px solid #fff' }}>
-                    {(orgName ?? 'Z').charAt(0).toUpperCase()}
-                  </div>
-                </div>
-                {/* Bottom info */}
-                <div style={{ position: 'absolute', bottom: 16, left: 12, right: 60 }}>
-                  <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 4, fontFamily: 'Poppins, sans-serif' }}>
-                    @{(orgName ?? 'organisatie').toLowerCase().replace(/\s+/g, '_')}
-                  </div>
-                  <div style={{ fontSize: 12, color: '#fff', lineHeight: 1.45, fontFamily: 'Poppins, sans-serif', overflow: 'hidden', maxHeight: 52 }}>
-                    {(captionEdit || selectedPost.caption) ?? <span style={{ fontStyle: 'italic', opacity: .7 }}>Nog geen caption…</span>}
-                  </div>
-                  <div style={{ fontSize: 11, color: 'rgba(255,255,255,.75)', marginTop: 8, fontFamily: 'Poppins, sans-serif' }}>
-                    ♪ Origineel geluid · {orgName ?? 'organisatie'}
-                  </div>
-                </div>
-              </div>
-            )}
 
-            <button onClick={() => setShowPreview(false)}
-              style={{ background: 'rgba(255,255,255,.15)', color: '#fff', border: '1px solid rgba(255,255,255,.25)', borderRadius: 9, padding: '10px 28px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
-              Sluiten
-            </button>
+                  {/* Klant: goedkeuren / afwijzen */}
+                  {!isBeheerder && selectedPost.status === 'review' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+                      <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)}
+                        placeholder="Reden voor afwijzing (optioneel)" rows={2}
+                        style={{ width: '100%', border: '1px solid var(--hairline)', borderRadius: 9, padding: 9, fontSize: 13, resize: 'vertical', fontFamily: 'Poppins, sans-serif', boxSizing: 'border-box' as const }} />
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button onClick={() => handleStatusChange(selectedPost, 'akkoord')} disabled={loading}
+                          style={{ flex: 1, background: 'var(--green)', color: '#fff', border: 'none', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>✓ Akkoord</button>
+                        <button onClick={() => handleStatusChange(selectedPost, 'rejected')} disabled={loading}
+                          style={{ flex: 1, background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>✕ Afwijzen</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Beheerder status + actions */}
+                  {isBeheerder && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {(selectedPost.status === 'concept' || selectedPost.status === 'rejected') && (
+                        <button onClick={handleSendForReview} disabled={loading}
+                          style={{ background: 'var(--purple)', color: '#fff', border: 'none', borderRadius: 9, padding: '12px 16px', fontSize: 13, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif' }}>
+                          {loading ? '…' : '📧 Stuur ter goedkeuring per mail'}
+                        </button>
+                      )}
+                      {selectedPost.status === 'review' && (
+                        <button onClick={() => handleStatusChange(selectedPost, 'concept')} disabled={loading}
+                          style={{ background: 'var(--amber-soft)', color: 'var(--amber)', border: '1px solid var(--amber)', borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                          ↩ Terugzetten naar concept
+                        </button>
+                      )}
+                      {selectedPost.status === 'akkoord' && (
+                        <button onClick={() => handleStatusChange(selectedPost, 'concept')} disabled={loading}
+                          style={{ background: 'var(--gray-soft)', color: 'var(--ink-dim)', border: 'none', borderRadius: 9, padding: '9px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                          ↩ Terugzetten naar concept
+                        </button>
+                      )}
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button onClick={() => openEdit(selectedPost)}
+                          style={{ flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 9, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                          ✏️ Bewerken
+                        </button>
+                        <button onClick={() => setDeleteConfirm(true)}
+                          style={{ background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)', borderRadius: 9, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                          🗑️
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <button onClick={closeModal} style={{ marginTop: 16, width: '100%', background: 'none', border: 'none', color: 'var(--ink-dim)', fontSize: 13, cursor: 'pointer', fontFamily: 'Poppins, sans-serif', padding: '6px 0' }}>
+                    Sluiten
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* ── RIGHT: platform preview ── */}
+            <div style={{
+              flex: 1,
+              minWidth: 300,
+              background: selectedPost.platform === 'igfb' ? '#f0f2f5' : '#0a0a0a',
+              borderRadius: '0 16px 16px 0',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '28px 20px',
+              gap: 12,
+              overflowY: 'auto',
+            }}>
+              <p style={{
+                fontSize: 10, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '.08em',
+                color: selectedPost.platform === 'igfb' ? '#65676b' : 'rgba(255,255,255,.4)',
+                margin: 0, fontFamily: 'Poppins, sans-serif',
+              }}>
+                {selectedPost.platform === 'igfb' ? '📸 Instagram preview' : '🎵 TikTok preview'}
+              </p>
+
+              {selectedPost.platform === 'igfb' ? (
+                /* ── Instagram card ── */
+                <div style={{ background: '#fff', borderRadius: 4, width: 300, overflow: 'hidden', boxShadow: '0 2px 16px rgba(0,0,0,.18)' }}>
+                  {/* Header */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderBottom: '1px solid #efefef' }}>
+                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'linear-gradient(135deg,#f9a825,#e91e63,#9c27b0)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, color: '#fff', flexShrink: 0 }}>
+                      {(orgName ?? 'Z').charAt(0).toUpperCase()}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#000', fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>{orgName ?? 'organisatie'}</div>
+                      <div style={{ fontSize: 10, color: '#8e8e8e', fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>Gesponsord</div>
+                    </div>
+                    <div style={{ marginLeft: 'auto', fontSize: 16, color: '#262626', letterSpacing: 2 }}>···</div>
+                  </div>
+                  {/* Image area */}
+                  <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#efefef', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {selectedPost.image_url ? (
+                      <img src={selectedPost.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ) : viewImageFile ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: '#8e8e8e', padding: '0 12px', textAlign: 'center' as const }}>
+                        <span style={{ fontSize: 28 }}>📎</span>
+                        <span style={{ fontSize: 10, fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>{viewImageFile.name}</span>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: '#8e8e8e' }}>
+                        <span style={{ fontSize: 32 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🖼️'}</span>
+                        <span style={{ fontSize: 10, fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>Nog geen afbeelding</span>
+                      </div>
+                    )}
+                  </div>
+                  {/* Actions + caption */}
+                  <div style={{ padding: '10px 12px 14px' }}>
+                    <div style={{ display: 'flex', gap: 12, marginBottom: 8, fontSize: 20 }}>
+                      <span>♡</span><span>💬</span><span>↗</span>
+                      <span style={{ marginLeft: 'auto' }}>🔖</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#262626', lineHeight: 1.5, fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>
+                      <strong>{orgName ?? 'organisatie'} </strong>
+                      {(captionEdit.trim() || selectedPost.caption)
+                        ? <span style={{ whiteSpace: 'pre-wrap' }}>{captionEdit || selectedPost.caption}</span>
+                        : <span style={{ color: '#8e8e8e', fontStyle: 'italic' }}>Caption verschijnt hier…</span>
+                      }
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* ── TikTok card ── */
+                <div style={{ width: 220, height: 390, borderRadius: 14, overflow: 'hidden', position: 'relative', background: '#111', boxShadow: '0 4px 24px rgba(0,0,0,.5)' }}>
+                  {selectedPost.image_url ? (
+                    <img src={selectedPost.image_url} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} />
+                  ) : viewImageFile ? (
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, background: '#222', padding: '0 12px', textAlign: 'center' as const }}>
+                      <span style={{ fontSize: 32 }}>📎</span>
+                      <span style={{ fontSize: 10, color: 'rgba(255,255,255,.6)', fontFamily: 'Poppins, sans-serif' }}>{viewImageFile.name}</span>
+                    </div>
+                  ) : (
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#111' }}>
+                      <span style={{ fontSize: 40 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🎥'}</span>
+                    </div>
+                  )}
+                  <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 30%, rgba(0,0,0,.82) 100%)' }} />
+                  {/* Right icons */}
+                  <div style={{ position: 'absolute', right: 8, bottom: 90, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
+                    {[{ icon: '❤️', n: '847' }, { icon: '💬', n: '234' }, { icon: '↗', n: '93' }].map(({ icon, n }) => (
+                      <div key={icon} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                        <span style={{ fontSize: 20 }}>{icon}</span>
+                        <span style={{ fontSize: 9, color: '#fff', fontWeight: 700, fontFamily: 'Poppins, sans-serif' }}>{n}</span>
+                      </div>
+                    ))}
+                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'linear-gradient(135deg,#69c9d0,#ee1d52)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: '#fff', border: '2px solid #fff' }}>
+                      {(orgName ?? 'Z').charAt(0).toUpperCase()}
+                    </div>
+                  </div>
+                  {/* Bottom info */}
+                  <div style={{ position: 'absolute', bottom: 14, left: 10, right: 50 }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: '#fff', marginBottom: 3, fontFamily: 'Poppins, sans-serif' }}>
+                      @{(orgName ?? 'organisatie').toLowerCase().replace(/\s+/g, '_')}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#fff', lineHeight: 1.4, fontFamily: 'Poppins, sans-serif', maxHeight: 44, overflow: 'hidden' }}>
+                      {(captionEdit.trim() || selectedPost.caption)
+                        ? (captionEdit || selectedPost.caption)
+                        : <span style={{ fontStyle: 'italic', opacity: .6 }}>Caption verschijnt hier…</span>
+                      }
+                    </div>
+                    <div style={{ fontSize: 9, color: 'rgba(255,255,255,.65)', marginTop: 5, fontFamily: 'Poppins, sans-serif' }}>
+                      ♪ Origineel geluid · {orgName ?? 'organisatie'}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -962,11 +1024,51 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                 </div>
               )}
               <div>
-                <label style={labelStyle}>Caption</label>
+                <label style={labelStyle}>Beschrijving / idee (caption)</label>
                 <textarea value={editingPost.caption}
                   onChange={e => setEditingPost(p => p ? { ...p, caption: e.target.value } : p)}
+                  placeholder="Beschrijf het idee of schrijf de caption…"
                   rows={3} style={{ ...inputStyle, resize: 'vertical' }} />
               </div>
+
+              {/* Image upload */}
+              <div>
+                <label style={labelStyle}>Afbeelding of video (optioneel)</label>
+                <div style={{ border: '2px dashed var(--hairline)', borderRadius: 12, padding: '14px 12px', textAlign: 'center' as const }}>
+                  <input type="file" ref={fileRefView} accept="image/*,video/*"
+                    onChange={e => setViewImageFile(e.target.files?.[0] ?? null)}
+                    style={{ display: 'none' }} />
+                  {viewImageFile ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 12, color: 'var(--green)', fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>
+                        ✓ {viewImageFile.name}
+                      </span>
+                      <button type="button" onClick={() => setViewImageFile(null)}
+                        style={{ background: 'none', border: 'none', color: 'var(--rose)', fontSize: 12, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                        Verwijderen
+                      </button>
+                    </div>
+                  ) : selectedPost.image_url ? (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>✓ Afbeelding aanwezig</span>
+                      <button type="button" onClick={() => fileRefView.current?.click()}
+                        style={{ background: 'none', border: 'none', color: 'var(--purple)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif', padding: 0 }}>
+                        Vervangen
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div style={{ fontSize: 26, marginBottom: 6 }}>📎</div>
+                      <button type="button" onClick={() => fileRefView.current?.click()}
+                        style={{ background: 'var(--purple)', color: '#fff', border: 'none', borderRadius: 9, padding: '8px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                        Bestand kiezen
+                      </button>
+                      <p style={{ margin: '6px 0 0', fontSize: 11, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>Afbeelding of video uploaden</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {error && <p style={{ color: 'var(--rose)', fontSize: 12, margin: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" onClick={() => setEditingPost(null)}
