@@ -364,6 +364,17 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
     setViewFile(null)
   }
 
+  const isVideoSrc = (src: string | null | undefined, file?: File | null): boolean => {
+    if (file) return file.type.startsWith('video/')
+    if (!src) return false
+    return /\.(mp4|mov|avi|webm|mkv|m4v)$/i.test(src)
+  }
+
+  const MediaEl = ({ src, style }: { src: string; style: React.CSSProperties }) =>
+    isVideoSrc(src, viewImageFile)
+      ? <video src={src} autoPlay muted loop playsInline style={style} />
+      : <img src={src} alt="" style={style} />
+
   const formatDate = (iso: string) =>
     new Date(iso + (iso.length === 10 ? 'T12:00:00' : '')).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -900,7 +911,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                   {/* Image area */}
                   <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#efefef', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     {(viewImagePreview || selectedPost.image_url) ? (
-                      <img src={viewImagePreview ?? selectedPost.image_url!} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <MediaEl src={viewImagePreview ?? selectedPost.image_url!} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: '#8e8e8e' }}>
                         <span style={{ fontSize: 32 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🖼️'}</span>
@@ -927,7 +938,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                 /* ── TikTok card ── */
                 <div style={{ width: 220, height: 390, borderRadius: 14, overflow: 'hidden', position: 'relative', background: '#111', boxShadow: '0 4px 24px rgba(0,0,0,.5)' }}>
                   {(viewImagePreview || selectedPost.image_url) ? (
-                    <img src={viewImagePreview ?? selectedPost.image_url!} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} />
+                    <MediaEl src={viewImagePreview ?? selectedPost.image_url!} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} />
                   ) : (
                     <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#111' }}>
                       <span style={{ fontSize: 40 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🎥'}</span>
