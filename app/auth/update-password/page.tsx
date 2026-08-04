@@ -29,7 +29,7 @@ export default function UpdatePasswordPage() {
       setError(error.message)
       setLoading(false)
     } else {
-      router.push('/')
+      router.push('/portaal/kalender')
       router.refresh()
     }
   }

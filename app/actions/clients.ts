@@ -62,7 +62,7 @@ export async function createClientWithUsers(orgName: string, users: UserEntry[])
       } else {
         console.log('[createClientWithUsers] uitnodiging versturen naar:', email)
         const { data: invited, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(email, {
-          redirectTo: 'https://ziva-social-planner.vercel.app/portaal/kalender',
+          redirectTo: 'https://ziva-social-planner.vercel.app/auth/callback?for=invite',
           data: { role: 'klant', name: entry.name.trim() || undefined },
         })
         console.log('[createClientWithUsers] uitnodiging resultaat:', { ok: !!invited?.user, err: inviteErr?.message })

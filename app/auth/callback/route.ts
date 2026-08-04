@@ -11,8 +11,8 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code)
 
     if (!error) {
-      // Wachtwoord-reset flow: stuur naar de pagina om een nieuw wachtwoord in te stellen
-      if (type === 'recovery') {
+      const forParam = searchParams.get('for')
+      if (type === 'recovery' || forParam === 'invite') {
         return NextResponse.redirect(`${origin}/auth/update-password`)
       }
 
