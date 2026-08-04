@@ -34,7 +34,7 @@ export default async function PortaalKalenderPage() {
 
   const { data: posts } = await supabase
     .from('posts')
-    .select('id, post_date, title, platform, content_type, status, caption, reject_reason, image_url, pillar_id, pillars(name)')
+    .select('*, pillars(name)')
     .eq('organization_id', orgId)
     .order('post_date')
 
