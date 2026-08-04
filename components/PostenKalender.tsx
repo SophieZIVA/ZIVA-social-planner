@@ -56,7 +56,7 @@ const HOLIDAYS: Record<string, string> = {
   '2025-04-18': 'Goede Vrijdag',
   '2025-04-20': 'Pasen 🐣',
   '2025-04-26': 'Koningsdag 🧡',
-  '2025-05-05': 'Bevrijdingsdag',
+  '2025-05-05': 'Bevrijdingsdag 🇳🇱',
   '2025-05-11': 'Moederdag 💐',
   '2025-05-29': 'Hemelvaartsdag',
   '2025-06-08': 'Pinksteren',
@@ -70,7 +70,7 @@ const HOLIDAYS: Record<string, string> = {
   '2026-04-03': 'Goede Vrijdag',
   '2026-04-05': 'Pasen 🐣',
   '2026-04-27': 'Koningsdag 🧡',
-  '2026-05-05': 'Bevrijdingsdag',
+  '2026-05-05': 'Bevrijdingsdag 🇳🇱',
   '2026-05-10': 'Moederdag 💐',
   '2026-05-14': 'Hemelvaartsdag',
   '2026-05-24': 'Pinksteren',
@@ -83,7 +83,7 @@ const HOLIDAYS: Record<string, string> = {
   '2027-03-26': 'Goede Vrijdag',
   '2027-03-28': 'Pasen 🐣',
   '2027-04-27': 'Koningsdag 🧡',
-  '2027-05-05': 'Bevrijdingsdag',
+  '2027-05-05': 'Bevrijdingsdag 🇳🇱',
   '2027-05-09': 'Moederdag 💐',
   '2027-05-06': 'Hemelvaartsdag',
   '2027-05-16': 'Pinksteren',
@@ -155,6 +155,19 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
   ]
 
+  // Statistics
+  const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`
+  const monthPosts = filteredPosts.filter(p => p.post_date.startsWith(monthKey))
+  const typeStats = Object.keys(TYPE_CONFIG).map(t => ({
+    type: t, count: monthPosts.filter(p => p.content_type === t).length,
+  }))
+  const pillarStats = platformPillars.map(pillar => ({
+    ...pillar,
+    total: filteredPosts.filter(p => p.pillar_id === pillar.id).length,
+    thisMonth: monthPosts.filter(p => p.pillar_id === pillar.id).length,
+  })).sort((a, b) => b.total - a.total)
+  const noPillarCount = monthPosts.filter(p => !p.pillar_id).length
+
   const closeModal = () => {
     setAddDate(null); setSelectedPost(null); setEditingPost(null)
     setDeleteConfirm(false); setError(''); setRejectReason('')
@@ -213,7 +226,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
     setLoading(false); closeModal(); router.refresh()
   }
 
-  const handleImageUpload = async () => {
+  const handleImageUpload = async (sendToReview: boolean) => {
     if (!imageFile || !selectedPost) return
     setLoading(true); setError('')
     const ext = imageFile.name.split('.').pop()
@@ -222,7 +235,10 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
       .from('media').upload(path, imageFile, { upsert: true })
     if (uploadError) { setError('Upload mislukt: ' + uploadError.message); setLoading(false); return }
     const { data: { publicUrl } } = supabase.storage.from('media').getPublicUrl(path)
-    await supabase.from('posts').update({ image_url: publicUrl, status: 'review' }).eq('id', selectedPost.id)
+    await supabase.from('posts').update({
+      image_url: publicUrl,
+      ...(sendToReview ? { status: 'review' } : {}),
+    }).eq('id', selectedPost.id)
     setLoading(false); closeModal(); router.refresh()
   }
 
@@ -236,6 +252,14 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
 
   const formatDate = (iso: string) =>
     new Date(iso + (iso.length === 10 ? 'T12:00:00' : '')).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
+
+  const navBtn = (onClick: () => void, label: string, title: string) => (
+    <button onClick={onClick} title={title} style={{
+      padding: '7px 10px', border: 'none', background: 'transparent', borderRadius: 7,
+      fontSize: 13, fontWeight: 800, color: 'var(--ink-dim)', cursor: 'pointer',
+      fontFamily: 'Poppins, sans-serif',
+    }}>{label}</button>
+  )
 
   // ─── RENDER ────────────────────────────────────────────────────────────────
 
@@ -270,25 +294,26 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
             {icon} {STATUS_LABELS[s]}
           </span>
         ))}
+        <div style={{ width: 1, height: 14, background: 'var(--hairline)' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+          <div style={{ width: 11, height: 11, borderRadius: 3, background: 'var(--amber)', flexShrink: 0 }} />
+          <span>Feestdag</span>
+        </div>
       </div>
 
-      {/* Maandnavigatie */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, background: 'var(--gray-soft)', padding: 4, borderRadius: 10, width: 'fit-content' }}>
-        <button onClick={() => setCurrentMonth(new Date(year, month - 1, 1))}
-          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 14, fontWeight: 800, color: 'var(--ink-dim)', cursor: 'pointer' }}>
-          ‹
-        </button>
-        <span style={{ padding: '7px 16px', borderRadius: 7, fontSize: 13, fontWeight: 700, background: 'var(--purple)', color: '#fff', textTransform: 'capitalize', fontFamily: 'Poppins, sans-serif' }}>
+      {/* Maandnavigatie – « ‹ maand › » */}
+      <div style={{ display: 'flex', gap: 4, marginBottom: 16, background: 'var(--gray-soft)', padding: 4, borderRadius: 10, width: 'fit-content', alignItems: 'center' }}>
+        {navBtn(() => setCurrentMonth(new Date(year, month - 3, 1)), '«', '3 maanden terug')}
+        {navBtn(() => setCurrentMonth(new Date(year, month - 1, 1)), '‹', 'Vorige maand')}
+        <span style={{ padding: '7px 18px', borderRadius: 7, fontSize: 13, fontWeight: 700, background: 'var(--purple)', color: '#fff', textTransform: 'capitalize', fontFamily: 'Poppins, sans-serif', minWidth: 160, textAlign: 'center' }}>
           {monthName}
         </span>
-        <button onClick={() => setCurrentMonth(new Date(year, month + 1, 1))}
-          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 14, fontWeight: 800, color: 'var(--ink-dim)', cursor: 'pointer' }}>
-          ›
-        </button>
+        {navBtn(() => setCurrentMonth(new Date(year, month + 1, 1)), '›', 'Volgende maand')}
+        {navBtn(() => setCurrentMonth(new Date(year, month + 3, 1)), '»', '3 maanden vooruit')}
       </div>
 
       {/* Kalendergrid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 24 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 32 }}>
         {['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'].map(d => (
           <div key={d} style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', paddingBottom: 6, fontFamily: 'Poppins, sans-serif' }}>
             {d}
@@ -311,7 +336,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
               style={{
                 background: !day ? 'transparent' : 'var(--card)',
                 border: !day ? '1px dashed var(--hairline)' : `1px solid ${isToday ? 'var(--purple)' : 'var(--hairline)'}`,
-                borderRadius: 11, minHeight: 116, padding: 8,
+                borderRadius: 11, minHeight: 120, padding: 7,
                 display: 'flex', flexDirection: 'column', gap: 4,
                 position: 'relative',
               }}
@@ -322,7 +347,12 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                     {day}
                   </span>
                   {holiday && (
-                    <div style={{ fontSize: 9, color: 'var(--purple-dark)', fontWeight: 700, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>
+                    <div style={{
+                      fontSize: 9, background: 'var(--amber-soft)', color: 'var(--amber)',
+                      fontWeight: 800, lineHeight: 1.3, borderRadius: 4,
+                      padding: '1px 4px', fontFamily: 'Poppins, sans-serif',
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    }}>
                       {holiday}
                     </div>
                   )}
@@ -355,9 +385,9 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                       style={{
                         position: 'absolute', bottom: 6, right: 6, width: 22, height: 22,
                         borderRadius: '50%', background: 'var(--purple)', color: '#fff',
-                        border: 'none', fontSize: 15, cursor: 'pointer',
+                        border: 'none', cursor: 'pointer',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontWeight: 800, boxShadow: '0 2px 8px rgba(121,109,227,.45)',
+                        fontWeight: 800, fontSize: 15, boxShadow: '0 2px 8px rgba(121,109,227,.45)',
                       }}
                       title="Post toevoegen"
                     >
@@ -369,6 +399,83 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
             </div>
           )
         })}
+      </div>
+
+      {/* ─── STATISTIEKEN ─────────────────────────────────────────────────── */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 24 }}>
+        {/* Type-verdeling deze maand */}
+        <div style={{ background: 'var(--card)', border: '1px solid var(--hairline)', borderRadius: 13, padding: 18 }}>
+          <h4 style={{ margin: '0 0 14px', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+            Type verdeling — {monthName}
+          </h4>
+          {monthPosts.length === 0 ? (
+            <p style={{ color: 'var(--ink-dim)', fontSize: 12, margin: 0, fontFamily: 'Poppins, sans-serif' }}>Geen posts deze maand.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {typeStats.map(({ type, count }) => {
+                const cfg = TYPE_CONFIG[type]
+                const pct = monthPosts.length > 0 ? Math.round((count / monthPosts.length) * 100) : 0
+                return (
+                  <div key={type}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
+                        {cfg.emoji} {cfg.label}
+                      </span>
+                      <span style={{ fontSize: 12, fontWeight: 800, color: cfg.color, fontFamily: 'Poppins, sans-serif' }}>
+                        {count} {count === 1 ? 'post' : 'posts'}
+                      </span>
+                    </div>
+                    <div style={{ height: 6, background: 'var(--gray-soft)', borderRadius: 3, overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${pct}%`, background: cfg.color, borderRadius: 3, transition: 'width .3s' }} />
+                    </div>
+                  </div>
+                )
+              })}
+              <div style={{ marginTop: 4, fontSize: 11, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+                Totaal: <strong style={{ color: 'var(--ink)' }}>{monthPosts.length} posts</strong> deze maand
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Pilaar overzicht */}
+        <div style={{ background: 'var(--card)', border: '1px solid var(--hairline)', borderRadius: 13, padding: 18 }}>
+          <h4 style={{ margin: '0 0 14px', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+            Per pilaar
+          </h4>
+          {platformPillars.length === 0 ? (
+            <p style={{ color: 'var(--ink-dim)', fontSize: 12, margin: 0, fontFamily: 'Poppins, sans-serif' }}>Nog geen pilaren aangemaakt.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              {pillarStats.map(pillar => (
+                <div key={pillar.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: pillar.total === 0 ? 'var(--ink-dim)' : 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
+                    {pillar.total === 0 && '⚠️ '}{pillar.name}
+                  </span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <span style={{
+                      fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 20,
+                      fontFamily: 'Poppins, sans-serif',
+                      background: pillar.thisMonth > 0 ? 'var(--purple-soft)' : 'var(--gray-soft)',
+                      color: pillar.thisMonth > 0 ? 'var(--purple-dark)' : 'var(--ink-dim)',
+                    }}>
+                      {pillar.thisMonth} deze maand
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+                      ({pillar.total} totaal)
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {noPillarCount > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4, borderTop: '1px solid var(--hairline)', marginTop: 4 }}>
+                  <span style={{ fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>Zonder pilaar</span>
+                  <span style={{ fontSize: 11, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>{noPillarCount} deze maand</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ─── ADD MODAL ──────────────────────────────────────────────────────── */}
@@ -438,16 +545,12 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                 <button type="button" onClick={closeModal} style={{
                   flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink-dim)',
                   borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
-                }}>
-                  Annuleren
-                </button>
+                }}>Annuleren</button>
                 <button type="submit" disabled={loading} style={{
                   flex: 2, background: 'var(--purple)', color: '#fff', border: 'none',
                   borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700,
                   cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif',
-                }}>
-                  {loading ? 'Opslaan…' : 'Inplannen'}
-                </button>
+                }}>{loading ? 'Opslaan…' : 'Inplannen'}</button>
               </div>
             </form>
           </div>
@@ -463,27 +566,18 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                 <h3 style={{ margin: '0 0 10px', color: 'var(--rose)', fontFamily: 'Poppins, sans-serif', fontWeight: 800 }}>Post verwijderen?</h3>
                 <p style={{ color: 'var(--ink-dim)', fontSize: 13, marginBottom: 20, fontFamily: 'Poppins, sans-serif' }}>Deze actie kan niet ongedaan worden gemaakt.</p>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={() => setDeleteConfirm(false)} style={{
-                    flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
-                    borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
-                  }}>Annuleren</button>
-                  <button onClick={handleDelete} disabled={loading} style={{
-                    flex: 1, background: 'var(--rose)', color: '#fff', border: 'none',
-                    borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700,
-                    cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif',
-                  }}>{loading ? '…' : 'Ja, verwijderen'}</button>
+                  <button onClick={() => setDeleteConfirm(false)} style={{ flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>Annuleren</button>
+                  <button onClick={handleDelete} disabled={loading} style={{ flex: 1, background: 'var(--rose)', color: '#fff', border: 'none', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif' }}>{loading ? '…' : 'Ja, verwijderen'}</button>
                 </div>
               </>
             ) : (
               <>
-                {/* Header */}
+                {/* Post header */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, gap: 10 }}>
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
                       <span style={{ fontSize: 20 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '📄'}</span>
-                      <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
-                        {selectedPost.title}
-                      </h3>
+                      <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>{selectedPost.title}</h3>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
                       {formatDate(selectedPost.post_date)}
@@ -491,11 +585,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                       {' · '}{TYPE_CONFIG[selectedPost.content_type]?.label ?? selectedPost.content_type}
                     </div>
                   </div>
-                  <span style={{
-                    ...STATUS_STYLE[selectedPost.status],
-                    fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 20,
-                    whiteSpace: 'nowrap', flexShrink: 0, fontFamily: 'Poppins, sans-serif',
-                  }}>
+                  <span style={{ ...STATUS_STYLE[selectedPost.status], fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 20, whiteSpace: 'nowrap', flexShrink: 0, fontFamily: 'Poppins, sans-serif' }}>
                     {STATUS_LABELS[selectedPost.status]}
                   </span>
                 </div>
@@ -525,7 +615,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                   </div>
                 )}
 
-                {/* Klant: goedkeuren/afwijzen */}
+                {/* ── Klant acties ── */}
                 {!isBeheerder && selectedPost.status === 'review' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)}
@@ -544,60 +634,69 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                   </div>
                 )}
 
-                {/* Beheerder: acties */}
+                {/* ── Beheerder acties ── */}
                 {isBeheerder && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {/* Status wijzigen */}
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {(['concept', 'review', 'akkoord', 'rejected'] as const).map(s => (
-                        <button key={s} onClick={() => handleStatusChange(selectedPost, s)}
-                          disabled={loading || selectedPost.status === s}
-                          style={{
-                            ...STATUS_STYLE[s], border: 'none', borderRadius: 8,
-                            padding: '6px 12px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
-                            opacity: selectedPost.status === s ? .35 : 1, fontFamily: 'Poppins, sans-serif',
-                          }}>
-                          {STATUS_LABELS[s]}
-                        </button>
-                      ))}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+
+                    {/* Afbeelding / video uploaden */}
+                    <div style={{ border: '1px solid var(--hairline)', borderRadius: 12, padding: 14, background: selectedPost.image_url ? 'var(--green-soft)' : 'var(--gray-soft)' }}>
+                      {selectedPost.image_url ? (
+                        <p style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: 'var(--green)', fontFamily: 'Poppins, sans-serif' }}>
+                          ✓ Afbeelding / video is toegevoegd
+                        </p>
+                      ) : (
+                        <>
+                          <p style={{ margin: '0 0 4px', fontSize: 13, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
+                            📎 Afbeelding of video toevoegen
+                          </p>
+                          <p style={{ margin: '0 0 10px', fontSize: 11.5, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+                            Na het uploaden en ter goedkeuring sturen kan de klant de post definitief goedkeuren.
+                          </p>
+                          <input type="file" ref={fileRef} accept="image/*,video/*"
+                            onChange={e => setImageFile(e.target.files?.[0] ?? null)}
+                            style={{ display: 'none' }} />
+                          {imageFile ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span style={{ fontSize: 12, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {imageFile.name}
+                              </span>
+                              <button onClick={() => handleImageUpload(false)} disabled={loading} style={{
+                                background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)', borderRadius: 8, padding: '7px 12px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif',
+                              }}>{loading ? '…' : 'Opslaan'}</button>
+                              <button onClick={() => handleImageUpload(true)} disabled={loading} style={{
+                                background: 'var(--purple)', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 11.5, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif',
+                              }}>{loading ? '…' : 'Uploaden & ter goedkeuring'}</button>
+                            </div>
+                          ) : (
+                            <button onClick={() => fileRef.current?.click()} style={{
+                              background: '#fff', border: '1px solid var(--hairline)', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', color: 'var(--ink)', fontFamily: 'Poppins, sans-serif',
+                            }}>
+                              Bestand kiezen
+                            </button>
+                          )}
+                          {error && <p style={{ color: 'var(--rose)', fontSize: 12, marginTop: 6, marginBottom: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
+                        </>
+                      )}
                     </div>
 
-                    {/* Afbeelding uploaden (als status akkoord en nog geen afbeelding) */}
-                    {selectedPost.status === 'akkoord' && !selectedPost.image_url && (
-                      <div style={{ border: '1.5px dashed var(--purple)', borderRadius: 12, padding: 14, background: 'var(--purple-soft)' }}>
-                        <p style={{ margin: '0 0 4px', fontSize: 13, fontWeight: 800, color: 'var(--purple-dark)', fontFamily: 'Poppins, sans-serif' }}>
-                          Afbeelding / video toevoegen
-                        </p>
-                        <p style={{ margin: '0 0 10px', fontSize: 11.5, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
-                          Na uploaden wordt de post teruggestuurd voor finale goedkeuring door de klant.
-                        </p>
-                        <input type="file" ref={fileRef} accept="image/*,video/*"
-                          onChange={e => setImageFile(e.target.files?.[0] ?? null)}
-                          style={{ display: 'none' }} />
-                        {imageFile ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 12, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {imageFile.name}
-                            </span>
-                            <button onClick={handleImageUpload} disabled={loading} style={{
-                              background: 'var(--purple)', color: '#fff', border: 'none',
-                              borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700,
-                              cursor: loading ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif',
-                            }}>
-                              {loading ? '…' : 'Uploaden & ter review'}
-                            </button>
-                          </div>
-                        ) : (
-                          <button onClick={() => fileRef.current?.click()} style={{
-                            background: '#fff', border: '1px solid var(--purple)', borderRadius: 8,
-                            padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
-                            color: 'var(--purple)', fontFamily: 'Poppins, sans-serif',
-                          }}>
-                            📎 Bestand kiezen
-                          </button>
-                        )}
-                        {error && <p style={{ color: 'var(--rose)', fontSize: 12, marginTop: 6, marginBottom: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
-                      </div>
+                    {/* Ter goedkeuring sturen (zonder upload) */}
+                    {(selectedPost.status === 'concept' || selectedPost.status === 'rejected') && (
+                      <button onClick={() => handleStatusChange(selectedPost, 'review')} disabled={loading} style={{
+                        background: 'var(--amber-soft)', color: 'var(--amber)', border: '1px solid var(--amber)', borderRadius: 9,
+                        padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                      }}>
+                        ⏳ Ter goedkeuring sturen
+                      </button>
+                    )}
+
+                    {/* Als al goedgekeurd: status resetten */}
+                    {selectedPost.status === 'akkoord' && (
+                      <button onClick={() => handleStatusChange(selectedPost, 'concept')} disabled={loading} style={{
+                        background: 'var(--gray-soft)', color: 'var(--ink-dim)', border: 'none', borderRadius: 9,
+                        padding: '9px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                      }}>
+                        ↩ Terugzetten naar concept
+                      </button>
                     )}
 
                     {/* Bewerken & verwijderen */}
@@ -618,10 +717,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                   </div>
                 )}
 
-                <button onClick={closeModal} style={{
-                  marginTop: 16, width: '100%', background: 'none', border: 'none',
-                  color: 'var(--ink-dim)', fontSize: 13, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
-                }}>
+                <button onClick={closeModal} style={{ marginTop: 16, width: '100%', background: 'none', border: 'none', color: 'var(--ink-dim)', fontSize: 13, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
                   Sluiten
                 </button>
               </>
@@ -688,18 +784,6 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
               )}
 
               <div>
-                <label style={labelStyle}>Status</label>
-                <select value={editingPost.status}
-                  onChange={e => setEditingPost(p => p ? { ...p, status: e.target.value } : p)}
-                  style={inputStyle}>
-                  <option value="concept">Concept</option>
-                  <option value="review">Ter goedkeuring</option>
-                  <option value="akkoord">Akkoord</option>
-                  <option value="rejected">Afgewezen</option>
-                </select>
-              </div>
-
-              <div>
                 <label style={labelStyle}>Caption</label>
                 <textarea value={editingPost.caption}
                   onChange={e => setEditingPost(p => p ? { ...p, caption: e.target.value } : p)}
@@ -712,16 +796,12 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                 <button type="button" onClick={() => setEditingPost(null)} style={{
                   flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
                   borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
-                }}>
-                  Annuleren
-                </button>
+                }}>Annuleren</button>
                 <button type="submit" disabled={loading} style={{
                   flex: 2, background: 'var(--purple)', color: '#fff', border: 'none',
                   borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700,
                   cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif',
-                }}>
-                  {loading ? 'Opslaan…' : 'Wijzigingen opslaan'}
-                </button>
+                }}>{loading ? 'Opslaan…' : 'Wijzigingen opslaan'}</button>
               </div>
             </form>
           </div>
