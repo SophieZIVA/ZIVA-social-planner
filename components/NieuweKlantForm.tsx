@@ -38,7 +38,10 @@ export default function NieuweKlantForm() {
     setLoading(true); setError('')
     const result = await createClientWithUsers(orgName, users)
     setLoading(false)
-    if ('error' in result && result.error) { setError(result.error); return }
+    if ('error' in result && result.error) {
+      setError(typeof result.error === 'string' ? result.error : 'Er is een onverwachte fout opgetreden')
+      return
+    }
     if (result.success) setSuccess({ orgId: result.orgId!, results: result.results! })
   }
 
