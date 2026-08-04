@@ -162,7 +162,14 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
 
   // Image upload — view/edit modal
   const [viewImageFile, setViewImageFile] = useState<File | null>(null)
+  const [viewImagePreview, setViewImagePreview] = useState<string | null>(null)
   const fileRefView = useRef<HTMLInputElement>(null)
+
+  const setViewFile = (file: File | null) => {
+    if (viewImagePreview) URL.revokeObjectURL(viewImagePreview)
+    setViewImageFile(file)
+    setViewImagePreview(file ? URL.createObjectURL(file) : null)
+  }
 
   const router = useRouter()
 
@@ -210,7 +217,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
   const closeModal = () => {
     setAddDate(null); setSelectedPost(null); setEditingPost(null)
     setDeleteConfirm(false); setError(''); setRejectReason('')
-    setAddImageFile(null); setViewImageFile(null); setCaptionEdit('')
+    setAddImageFile(null); setViewFile(null); setCaptionEdit('')
     setNewPost({ title: '', content_type: 'afbeelding', pillar_id: '', caption: '' })
   }
 
@@ -354,7 +361,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
       pillar_id: post.pillar_id ?? '', caption: post.caption ?? '',
       post_date: post.post_date.slice(0, 10), status: post.status,
     })
-    setViewImageFile(null)
+    setViewFile(null)
   }
 
   const formatDate = (iso: string) =>
@@ -766,7 +773,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                         📎 {selectedPost.image_url ? 'Afbeelding / video vervangen' : 'Afbeelding of video toevoegen'}
                       </p>
                       <input type="file" ref={fileRefView} accept="image/*,video/*"
-                        onChange={e => setViewImageFile(e.target.files?.[0] ?? null)}
+                        onChange={e => setViewFile(e.target.files?.[0] ?? null)}
                         style={{ display: 'none' }} />
                       {viewImageFile ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' as const }}>
@@ -892,13 +899,8 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                   </div>
                   {/* Image area */}
                   <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#efefef', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {selectedPost.image_url ? (
-                      <img src={selectedPost.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    ) : viewImageFile ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: '#8e8e8e', padding: '0 12px', textAlign: 'center' as const }}>
-                        <span style={{ fontSize: 28 }}>📎</span>
-                        <span style={{ fontSize: 10, fontFamily: '"Helvetica Neue", Arial, sans-serif' }}>{viewImageFile.name}</span>
-                      </div>
+                    {(viewImagePreview || selectedPost.image_url) ? (
+                      <img src={viewImagePreview ?? selectedPost.image_url!} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: '#8e8e8e' }}>
                         <span style={{ fontSize: 32 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🖼️'}</span>
@@ -924,13 +926,8 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
               ) : (
                 /* ── TikTok card ── */
                 <div style={{ width: 220, height: 390, borderRadius: 14, overflow: 'hidden', position: 'relative', background: '#111', boxShadow: '0 4px 24px rgba(0,0,0,.5)' }}>
-                  {selectedPost.image_url ? (
-                    <img src={selectedPost.image_url} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} />
-                  ) : viewImageFile ? (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, background: '#222', padding: '0 12px', textAlign: 'center' as const }}>
-                      <span style={{ fontSize: 32 }}>📎</span>
-                      <span style={{ fontSize: 10, color: 'rgba(255,255,255,.6)', fontFamily: 'Poppins, sans-serif' }}>{viewImageFile.name}</span>
-                    </div>
+                  {(viewImagePreview || selectedPost.image_url) ? (
+                    <img src={viewImagePreview ?? selectedPost.image_url!} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} />
                   ) : (
                     <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#111' }}>
                       <span style={{ fontSize: 40 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🎥'}</span>
@@ -1036,14 +1033,14 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                 <label style={labelStyle}>Afbeelding of video (optioneel)</label>
                 <div style={{ border: '2px dashed var(--hairline)', borderRadius: 12, padding: '14px 12px', textAlign: 'center' as const }}>
                   <input type="file" ref={fileRefView} accept="image/*,video/*"
-                    onChange={e => setViewImageFile(e.target.files?.[0] ?? null)}
+                    onChange={e => setViewFile(e.target.files?.[0] ?? null)}
                     style={{ display: 'none' }} />
                   {viewImageFile ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 12, color: 'var(--green)', fontWeight: 700, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>
                         ✓ {viewImageFile.name}
                       </span>
-                      <button type="button" onClick={() => setViewImageFile(null)}
+                      <button type="button" onClick={() => setViewFile(null)}
                         style={{ background: 'none', border: 'none', color: 'var(--rose)', fontSize: 12, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
                         Verwijderen
                       </button>
