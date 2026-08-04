@@ -68,7 +68,10 @@ export async function createClientWithUsers(orgName: string, users: UserEntry[])
         console.log('[createClientWithUsers] uitnodiging resultaat:', { ok: !!invited?.user, err: inviteErr?.message })
         if (inviteErr || !invited?.user) {
           await supabase.from('organizations').delete().eq('id', org.id)
-          return { error: `Uitnodiging voor ${email} mislukt: ${inviteErr?.message ?? 'onbekende fout'}` }
+          const errMsg = inviteErr?.message === '{}' || !inviteErr?.message
+            ? 'E-mail kon niet verstuurd worden. Controleer de SMTP-instellingen in Supabase (Authentication → Settings → SMTP) of wacht een uur (Supabase-limiet: 2 mails/uur).'
+            : inviteErr.message
+          return { error: `Uitnodiging voor ${email} mislukt: ${errMsg}` }
         }
         userId = invited.user.id
         isNew = true
