@@ -11,6 +11,8 @@ interface UserEntry {
 
 export async function createClientWithUsers(orgName: string, users: UserEntry[]) {
   try {
+    console.log('[createClientWithUsers] start', { orgName, userCount: users.length })
+
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { error: 'Niet ingelogd' }
@@ -24,8 +26,14 @@ export async function createClientWithUsers(orgName: string, users: UserEntry[])
     const admin = createAdminClient()
 
     // 1. Alle bestaande gebruikers ophalen (één keer, niet per loop)
-    const { data: { users: allUsers }, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 })
-    if (listErr) return { error: 'Kon gebruikerslijst niet ophalen: ' + listErr.message }
+    console.log('[createClientWithUsers] listUsers...')
+    const { data: listData, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 })
+    if (listErr) {
+      console.error('[createClientWithUsers] listUsers fout:', listErr)
+      return { error: 'Kon gebruikerslijst niet ophalen: ' + listErr.message }
+    }
+    const allUsers = listData.users
+    console.log('[createClientWithUsers] listUsers ok, count:', allUsers.length)
 
     // 2. Organisatie aanmaken
     const { data: org, error: orgError } = await supabase
@@ -35,6 +43,7 @@ export async function createClientWithUsers(orgName: string, users: UserEntry[])
       .single()
 
     if (orgError || !org) return { error: orgError?.message ?? 'Organisatie aanmaken mislukt' }
+    console.log('[createClientWithUsers] org aangemaakt:', org.id)
 
     // 3. Elke gebruiker uitnodigen en koppelen
     const results: { email: string; isNew: boolean }[] = []
@@ -47,13 +56,16 @@ export async function createClientWithUsers(orgName: string, users: UserEntry[])
       let isNew: boolean
 
       if (existing) {
+        console.log('[createClientWithUsers] bestaande gebruiker gevonden:', email)
         userId = existing.id
         isNew = false
       } else {
+        console.log('[createClientWithUsers] uitnodiging versturen naar:', email)
         const { data: invited, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(email, {
           redirectTo: 'https://ziva-social-planner.vercel.app/portaal/kalender',
           data: { role: 'klant', name: entry.name.trim() || undefined },
         })
+        console.log('[createClientWithUsers] uitnodiging resultaat:', { ok: !!invited?.user, err: inviteErr?.message })
         if (inviteErr || !invited?.user) {
           await supabase.from('organizations').delete().eq('id', org.id)
           return { error: `Uitnodiging voor ${email} mislukt: ${inviteErr?.message ?? 'onbekende fout'}` }
@@ -84,9 +96,10 @@ export async function createClientWithUsers(orgName: string, users: UserEntry[])
     }
 
     revalidatePath('/klanten')
+    console.log('[createClientWithUsers] klaar', results)
     return { success: true, orgId: org.id, results }
   } catch (e) {
-    console.error('createClientWithUsers fout:', e)
+    console.error('[createClientWithUsers] onverwachte fout:', e)
     return { error: e instanceof Error ? e.message : 'Er is een onverwachte fout opgetreden' }
   }
 }
