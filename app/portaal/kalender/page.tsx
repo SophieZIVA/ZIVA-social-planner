@@ -34,7 +34,7 @@ export default async function PortaalKalenderPage() {
 
   const { data: posts } = await supabase
     .from('posts')
-    .select('*, pillars(name)')
+    .select('id, post_date, title, platform, content_type, status, caption, reject_reason, image_url, pillar_id, pillars(name)')
     .eq('organization_id', orgId)
     .order('post_date')
 
@@ -51,7 +51,8 @@ export default async function PortaalKalenderPage() {
         </div>
 
         <div style={{ padding: '26px 32px 80px' }}>
-          <PostenKalender posts={posts ?? []} organizationId={orgId} isBeheerder={false} />
+          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+          <PostenKalender posts={(posts ?? []) as any} organizationId={orgId} isBeheerder={false} pillars={[]} />
         </div>
       </div>
     </div>

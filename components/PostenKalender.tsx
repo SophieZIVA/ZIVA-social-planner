@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 
@@ -13,163 +13,356 @@ interface Post {
   status: string
   caption: string | null
   reject_reason: string | null
+  image_url: string | null
+  pillar_id: string | null
   pillars: { name: string } | null
+}
+
+interface Pillar {
+  id: string
+  name: string
+  platform: string
 }
 
 interface Props {
   posts: Post[]
   organizationId: string
   isBeheerder: boolean
+  pillars: Pillar[]
 }
 
-const TYPE_COLORS: Record<string, string> = {
-  video: '#4C6FE0',
-  story: '#D6488B',
-  afbeelding: '#1F9E92',
+const TYPE_CONFIG: Record<string, { color: string; emoji: string; label: string }> = {
+  video:      { color: '#4C6FE0', emoji: '🎥', label: 'Video' },
+  story:      { color: '#D6488B', emoji: '⚡', label: 'Story' },
+  afbeelding: { color: '#1F9E92', emoji: '🖼️', label: 'Afbeelding' },
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  concept: 'Concept',
-  review: 'Ter goedkeuring',
-  akkoord: 'Akkoord',
-  rejected: 'Afgewezen',
+  concept: 'Concept', review: 'Ter goedkeuring', akkoord: 'Akkoord', rejected: 'Afgewezen',
 }
-
-const STATUS_ICONS: Record<string, string> = {
-  concept: '📝',
-  review: '⏳',
-  akkoord: '✅',
-  rejected: '✕',
-}
-
 const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
-  concept: { bg: 'var(--gray-soft)', color: 'var(--ink-dim)' },
-  review: { bg: 'var(--amber-soft)', color: 'var(--amber)' },
-  akkoord: { bg: 'var(--green-soft)', color: 'var(--green)' },
+  concept:  { bg: 'var(--gray-soft)', color: 'var(--ink-dim)' },
+  review:   { bg: 'var(--amber-soft)', color: 'var(--amber)' },
+  akkoord:  { bg: 'var(--green-soft)', color: 'var(--green)' },
   rejected: { bg: 'var(--rose-soft)', color: 'var(--rose)' },
 }
+const STATUS_ICONS: Record<string, string> = {
+  concept: '📝', review: '⏳', akkoord: '✅', rejected: '✕',
+}
 
-const PLATFORM_LABELS: Record<string, string> = { igfb: 'IG/FB', tiktok: 'TikTok' }
+// Nederlandse feestdagen 2025–2027
+const HOLIDAYS: Record<string, string> = {
+  '2025-01-01': 'Nieuwjaar 🎆',
+  '2025-04-18': 'Goede Vrijdag',
+  '2025-04-20': 'Pasen 🐣',
+  '2025-04-26': 'Koningsdag 🧡',
+  '2025-05-05': 'Bevrijdingsdag',
+  '2025-05-11': 'Moederdag 💐',
+  '2025-05-29': 'Hemelvaartsdag',
+  '2025-06-08': 'Pinksteren',
+  '2025-06-15': 'Vaderdag ☀️',
+  '2025-06-21': 'Start zomer ☀️',
+  '2025-12-05': 'Sinterklaas 🎅',
+  '2025-12-25': 'Kerst 🎄',
+  '2025-12-26': 'Tweede Kerst 🎄',
+  '2025-12-31': 'Oud & Nieuw 🎆',
+  '2026-01-01': 'Nieuwjaar 🎆',
+  '2026-04-03': 'Goede Vrijdag',
+  '2026-04-05': 'Pasen 🐣',
+  '2026-04-27': 'Koningsdag 🧡',
+  '2026-05-05': 'Bevrijdingsdag',
+  '2026-05-10': 'Moederdag 💐',
+  '2026-05-14': 'Hemelvaartsdag',
+  '2026-05-24': 'Pinksteren',
+  '2026-06-21': 'Vaderdag & Start zomer ☀️',
+  '2026-12-05': 'Sinterklaas 🎅',
+  '2026-12-25': 'Kerst 🎄',
+  '2026-12-26': 'Tweede Kerst 🎄',
+  '2026-12-31': 'Oud & Nieuw 🎆',
+  '2027-01-01': 'Nieuwjaar 🎆',
+  '2027-03-26': 'Goede Vrijdag',
+  '2027-03-28': 'Pasen 🐣',
+  '2027-04-27': 'Koningsdag 🧡',
+  '2027-05-05': 'Bevrijdingsdag',
+  '2027-05-09': 'Moederdag 💐',
+  '2027-05-06': 'Hemelvaartsdag',
+  '2027-05-16': 'Pinksteren',
+  '2027-06-20': 'Vaderdag ☀️',
+  '2027-06-21': 'Start zomer ☀️',
+  '2027-12-05': 'Sinterklaas 🎅',
+  '2027-12-25': 'Kerst 🎄',
+  '2027-12-26': 'Tweede Kerst 🎄',
+  '2027-12-31': 'Oud & Nieuw 🎆',
+}
 
-export default function PostenKalender({ posts, organizationId, isBeheerder }: Props) {
-  const [selectedPost, setSelectedPost] = useState<Post | null>(null)
-  const [rejectReason, setRejectReason] = useState('')
-  const [loading, setLoading] = useState(false)
-  const router = useRouter()
+const inputStyle = {
+  width: '100%', border: '1px solid var(--hairline)', borderRadius: 9,
+  padding: '9px 11px', fontSize: 13, color: 'var(--ink)',
+  fontFamily: 'Poppins, sans-serif', outline: 'none', boxSizing: 'border-box' as const,
+}
+const labelStyle = {
+  display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--ink-dim)',
+  marginBottom: 5, textTransform: 'uppercase' as const, letterSpacing: '.04em',
+  fontFamily: 'Poppins, sans-serif',
+}
 
+export default function PostenKalender({ posts, organizationId, isBeheerder, pillars }: Props) {
+  const [platform, setPlatform] = useState<'igfb' | 'tiktok'>('igfb')
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date()
     return new Date(now.getFullYear(), now.getMonth(), 1)
   })
+  const [hoveredDay, setHoveredDay] = useState<string | null>(null)
+  const [addDate, setAddDate] = useState<string | null>(null)
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null)
+  const [editingPost, setEditingPost] = useState<{
+    title: string; content_type: string; pillar_id: string
+    caption: string; post_date: string; status: string
+  } | null>(null)
+  const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [rejectReason, setRejectReason] = useState('')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const router = useRouter()
+
+  const [newPost, setNewPost] = useState({
+    title: '', content_type: 'afbeelding', pillar_id: '', caption: '',
+  })
+
+  const supabase = createClient()
 
   const year = currentMonth.getFullYear()
   const month = currentMonth.getMonth()
   const firstDay = new Date(year, month, 1).getDay()
   const daysInMonth = new Date(year, month + 1, 0).getDate()
   const startOffset = (firstDay + 6) % 7
+  const today = new Date().toISOString().slice(0, 10)
+  const monthName = currentMonth.toLocaleString('nl-NL', { month: 'long', year: 'numeric' })
 
+  const filteredPosts = posts.filter(p => p.platform === platform)
   const postsByDate: Record<string, Post[]> = {}
-  for (const post of posts) {
+  for (const post of filteredPosts) {
     const key = post.post_date.slice(0, 10)
     if (!postsByDate[key]) postsByDate[key] = []
     postsByDate[key].push(post)
   }
 
-  const handleStatusChange = async (post: Post, newStatus: string) => {
-    setLoading(true)
-    const supabase = createClient()
-    await supabase.from('posts').update({
-      status: newStatus,
-      reject_reason: newStatus === 'rejected' ? rejectReason : null,
-    }).eq('id', post.id)
-    setLoading(false)
-    setSelectedPost(null)
-    setRejectReason('')
-    router.refresh()
-  }
-
-  const monthName = currentMonth.toLocaleString('nl-NL', { month: 'long', year: 'numeric' })
-  const today = new Date().toISOString().slice(0, 10)
-
-  const days: (number | null)[] = [
+  const platformPillars = pillars.filter(p => p.platform === platform)
+  const days = [
     ...Array(startOffset).fill(null),
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
   ]
 
+  const closeModal = () => {
+    setAddDate(null); setSelectedPost(null); setEditingPost(null)
+    setDeleteConfirm(false); setError(''); setRejectReason('')
+    setImageFile(null)
+    setNewPost({ title: '', content_type: 'afbeelding', pillar_id: '', caption: '' })
+  }
+
+  const handleAddPost = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!addDate || !newPost.title.trim()) return
+    setLoading(true); setError('')
+    const { error } = await supabase.from('posts').insert({
+      organization_id: organizationId,
+      title: newPost.title.trim(),
+      caption: newPost.caption.trim() || null,
+      platform, content_type: newPost.content_type,
+      post_date: addDate,
+      pillar_id: newPost.pillar_id || null,
+      status: 'concept',
+    })
+    setLoading(false)
+    if (error) { setError(error.message); return }
+    closeModal(); router.refresh()
+  }
+
+  const handleStatusChange = async (post: Post, newStatus: string) => {
+    setLoading(true)
+    await supabase.from('posts').update({
+      status: newStatus,
+      reject_reason: newStatus === 'rejected' ? rejectReason : null,
+    }).eq('id', post.id)
+    setLoading(false); closeModal(); router.refresh()
+  }
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedPost || !editingPost) return
+    setLoading(true); setError('')
+    const { error } = await supabase.from('posts').update({
+      title: editingPost.title,
+      content_type: editingPost.content_type,
+      pillar_id: editingPost.pillar_id || null,
+      caption: editingPost.caption || null,
+      post_date: editingPost.post_date,
+      status: editingPost.status,
+    }).eq('id', selectedPost.id)
+    setLoading(false)
+    if (error) { setError(error.message); return }
+    closeModal(); router.refresh()
+  }
+
+  const handleDelete = async () => {
+    if (!selectedPost) return
+    setLoading(true)
+    await supabase.from('posts').delete().eq('id', selectedPost.id)
+    setLoading(false); closeModal(); router.refresh()
+  }
+
+  const handleImageUpload = async () => {
+    if (!imageFile || !selectedPost) return
+    setLoading(true); setError('')
+    const ext = imageFile.name.split('.').pop()
+    const path = `${organizationId}/${selectedPost.id}.${ext}`
+    const { error: uploadError } = await supabase.storage
+      .from('media').upload(path, imageFile, { upsert: true })
+    if (uploadError) { setError('Upload mislukt: ' + uploadError.message); setLoading(false); return }
+    const { data: { publicUrl } } = supabase.storage.from('media').getPublicUrl(path)
+    await supabase.from('posts').update({ image_url: publicUrl, status: 'review' }).eq('id', selectedPost.id)
+    setLoading(false); closeModal(); router.refresh()
+  }
+
+  const openEdit = (post: Post) => {
+    setEditingPost({
+      title: post.title, content_type: post.content_type,
+      pillar_id: post.pillar_id ?? '', caption: post.caption ?? '',
+      post_date: post.post_date.slice(0, 10), status: post.status,
+    })
+  }
+
+  const formatDate = (iso: string) =>
+    new Date(iso + (iso.length === 10 ? 'T12:00:00' : '')).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
+
+  // ─── RENDER ────────────────────────────────────────────────────────────────
+
   return (
     <div>
-      {/* Month nav */}
+      {/* Platform tabs */}
+      <div style={{ display: 'flex', gap: 3, background: 'var(--gray-soft)', padding: 4, borderRadius: 12, width: 'fit-content', marginBottom: 18 }}>
+        {(['igfb', 'tiktok'] as const).map(p => (
+          <button key={p} onClick={() => setPlatform(p)} style={{
+            padding: '8px 20px', border: 'none', borderRadius: 9, fontSize: 13, fontWeight: 700,
+            cursor: 'pointer', fontFamily: 'Poppins, sans-serif', transition: 'all .15s',
+            background: platform === p ? '#fff' : 'transparent',
+            color: platform === p ? 'var(--ink)' : 'var(--ink-dim)',
+            boxShadow: platform === p ? '0 1px 4px rgba(0,0,0,.09)' : 'none',
+          }}>
+            {p === 'igfb' ? '📸 Instagram / Facebook' : '🎵 TikTok'}
+          </button>
+        ))}
+      </div>
+
+      {/* Legenda */}
+      <div style={{ display: 'flex', gap: 14, marginBottom: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+        {Object.entries(TYPE_CONFIG).map(([type, cfg]) => (
+          <div key={type} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+            <div style={{ width: 11, height: 11, borderRadius: 3, background: cfg.color, flexShrink: 0 }} />
+            <span>{cfg.emoji} {cfg.label}</span>
+          </div>
+        ))}
+        <div style={{ width: 1, height: 14, background: 'var(--hairline)' }} />
+        {Object.entries(STATUS_ICONS).map(([s, icon]) => (
+          <span key={s} style={{ fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+            {icon} {STATUS_LABELS[s]}
+          </span>
+        ))}
+      </div>
+
+      {/* Maandnavigatie */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, background: 'var(--gray-soft)', padding: 4, borderRadius: 10, width: 'fit-content' }}>
         <button onClick={() => setCurrentMonth(new Date(year, month - 1, 1))}
-          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 13, fontWeight: 700, color: 'var(--ink-dim)', cursor: 'pointer' }}>
+          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 14, fontWeight: 800, color: 'var(--ink-dim)', cursor: 'pointer' }}>
           ‹
         </button>
-        <span style={{ padding: '7px 12px', borderRadius: 7, fontSize: 12.5, fontWeight: 700, background: 'var(--purple)', color: '#fff', textTransform: 'capitalize' }}>
+        <span style={{ padding: '7px 16px', borderRadius: 7, fontSize: 13, fontWeight: 700, background: 'var(--purple)', color: '#fff', textTransform: 'capitalize', fontFamily: 'Poppins, sans-serif' }}>
           {monthName}
         </span>
         <button onClick={() => setCurrentMonth(new Date(year, month + 1, 1))}
-          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 13, fontWeight: 700, color: 'var(--ink-dim)', cursor: 'pointer' }}>
+          style={{ padding: '7px 12px', border: 'none', background: 'transparent', borderRadius: 7, fontSize: 14, fontWeight: 800, color: 'var(--ink-dim)', cursor: 'pointer' }}>
           ›
         </button>
       </div>
 
-      {/* Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 7, marginBottom: 22 }}>
+      {/* Kalendergrid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 24 }}>
         {['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'].map(d => (
-          <div key={d} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', paddingBottom: 6 }}>
+          <div key={d} style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--ink-dim)', paddingBottom: 6, fontFamily: 'Poppins, sans-serif' }}>
             {d}
           </div>
         ))}
         {days.map((day, i) => {
-          const dateKey = day ? `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}` : null
+          const dateKey = day
+            ? `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+            : null
           const dayPosts = dateKey ? (postsByDate[dateKey] ?? []) : []
           const isToday = dateKey === today
-          const isEmpty = !day
+          const holiday = dateKey ? HOLIDAYS[dateKey] : null
+          const isHovered = hoveredDay === dateKey
 
           return (
-            <div key={i} style={{
-              background: isEmpty ? 'transparent' : 'var(--card)',
-              border: isEmpty ? '1px dashed var(--hairline)' : '1px solid var(--hairline)',
-              borderRadius: 11,
-              minHeight: 126,
-              padding: 8,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 5,
-            }}>
+            <div
+              key={i}
+              onMouseEnter={() => dateKey && setHoveredDay(dateKey)}
+              onMouseLeave={() => setHoveredDay(null)}
+              style={{
+                background: !day ? 'transparent' : 'var(--card)',
+                border: !day ? '1px dashed var(--hairline)' : `1px solid ${isToday ? 'var(--purple)' : 'var(--hairline)'}`,
+                borderRadius: 11, minHeight: 116, padding: 8,
+                display: 'flex', flexDirection: 'column', gap: 4,
+                position: 'relative',
+              }}
+            >
               {day && (
                 <>
-                  <span style={{ fontSize: 13, color: isToday ? 'var(--purple)' : 'var(--ink-dim)', fontWeight: isToday ? 800 : 700 }}>
+                  <span style={{ fontSize: 12, color: isToday ? 'var(--purple)' : 'var(--ink-dim)', fontWeight: isToday ? 800 : 600, fontFamily: 'Poppins, sans-serif' }}>
                     {day}
                   </span>
-                  {dayPosts.slice(0, 3).map(post => (
-                    <button
-                      key={post.id}
-                      onClick={() => setSelectedPost(post)}
-                      style={{
-                        background: TYPE_COLORS[post.content_type] ?? 'var(--purple)',
-                        color: '#fff',
-                        border: 'none',
-                        borderRadius: 7,
-                        padding: '4px 7px',
-                        fontSize: 12,
-                        fontWeight: 700,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 3,
-                      }}
-                    >
-                      <span style={{ fontSize: 10, opacity: .9, flexShrink: 0 }}>{STATUS_ICONS[post.status]}</span>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{post.title}</span>
-                    </button>
-                  ))}
+                  {holiday && (
+                    <div style={{ fontSize: 9, color: 'var(--purple-dark)', fontWeight: 700, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif' }}>
+                      {holiday}
+                    </div>
+                  )}
+                  {dayPosts.slice(0, 3).map(post => {
+                    const cfg = TYPE_CONFIG[post.content_type] ?? TYPE_CONFIG.afbeelding
+                    return (
+                      <button
+                        key={post.id}
+                        onClick={() => { setSelectedPost(post); setEditingPost(null) }}
+                        style={{
+                          background: cfg.color, color: '#fff', border: 'none',
+                          borderRadius: 6, padding: '3px 6px', fontSize: 10.5, fontWeight: 700,
+                          textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center',
+                          gap: 3, overflow: 'hidden', fontFamily: 'Poppins, sans-serif',
+                        }}
+                      >
+                        <span style={{ flexShrink: 0 }}>{cfg.emoji}</span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                          {STATUS_ICONS[post.status]} {post.title}
+                        </span>
+                      </button>
+                    )
+                  })}
                   {dayPosts.length > 3 && (
-                    <span style={{ fontSize: 11, color: 'var(--ink-dim)', fontWeight: 700 }}>+{dayPosts.length - 3} meer</span>
+                    <span style={{ fontSize: 10, color: 'var(--ink-dim)', fontWeight: 700, fontFamily: 'Poppins, sans-serif' }}>+{dayPosts.length - 3} meer</span>
+                  )}
+                  {isBeheerder && isHovered && (
+                    <button
+                      onClick={() => { setAddDate(dateKey!); setNewPost({ title: '', content_type: 'afbeelding', pillar_id: '', caption: '' }) }}
+                      style={{
+                        position: 'absolute', bottom: 6, right: 6, width: 22, height: 22,
+                        borderRadius: '50%', background: 'var(--purple)', color: '#fff',
+                        border: 'none', fontSize: 15, cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontWeight: 800, boxShadow: '0 2px 8px rgba(121,109,227,.45)',
+                      }}
+                      title="Post toevoegen"
+                    >
+                      +
+                    </button>
                   )}
                 </>
               )}
@@ -178,101 +371,359 @@ export default function PostenKalender({ posts, organizationId, isBeheerder }: P
         })}
       </div>
 
-      {/* Modal */}
-      {selectedPost && (
-        <div
-          onClick={() => setSelectedPost(null)}
-          style={{
-            position: 'fixed', inset: 0,
-            background: 'rgba(16,20,78,0.45)',
-            zIndex: 100, display: 'flex',
-            alignItems: 'center', justifyContent: 'center', padding: 20,
-          }}
-        >
-          <div onClick={e => e.stopPropagation()} style={{
-            background: '#fff', borderRadius: 16, padding: 24,
-            width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+      {/* ─── ADD MODAL ──────────────────────────────────────────────────────── */}
+      {addDate && (
+        <div onClick={closeModal} style={{ position: 'fixed', inset: 0, background: 'rgba(16,20,78,.5)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 16, padding: 26, width: '100%', maxWidth: 460, maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
+              Post inplannen
+            </h3>
+            <p style={{ margin: '0 0 20px', fontSize: 12.5, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+              {formatDate(addDate)} · {platform === 'igfb' ? 'Instagram / Facebook' : 'TikTok'}
+            </p>
+
+            <form onSubmit={handleAddPost} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <h3 style={{ margin: '0 0 4px', fontSize: 17, color: 'var(--ink)' }}>{selectedPost.title}</h3>
-                <div style={{ fontSize: 13, color: 'var(--ink-dim)' }}>
-                  {new Date(selectedPost.post_date).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' })}
-                  {' · '}{PLATFORM_LABELS[selectedPost.platform]}
-                  {' · '}{selectedPost.content_type}
-                </div>
+                <label style={labelStyle}>Titel</label>
+                <input required value={newPost.title}
+                  onChange={e => setNewPost(p => ({ ...p, title: e.target.value }))}
+                  placeholder="Bijv. Productlancering video" style={inputStyle} />
               </div>
-              <span style={{
-                ...STATUS_STYLE[selectedPost.status],
-                fontSize: 12, fontWeight: 800, padding: '5px 12px', borderRadius: 20, whiteSpace: 'nowrap',
-              }}>
-                {STATUS_LABELS[selectedPost.status]}
-              </span>
-            </div>
 
-            {selectedPost.pillars && (
-              <p style={{ fontSize: 13, color: 'var(--ink-dim)', margin: '0 0 12px' }}>
-                Pilaar: <strong style={{ color: 'var(--ink)' }}>{selectedPost.pillars.name}</strong>
-              </p>
-            )}
-
-            {selectedPost.caption && (
-              <div style={{ background: 'var(--gray-soft)', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: 'var(--ink)', marginBottom: 16, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
-                {selectedPost.caption}
-              </div>
-            )}
-
-            {selectedPost.reject_reason && (
-              <div style={{ background: 'var(--rose-soft)', borderRadius: 10, padding: '10px 12px', fontSize: 13, color: 'var(--rose)', marginBottom: 16 }}>
-                <strong>Reden afwijzing:</strong> {selectedPost.reject_reason}
-              </div>
-            )}
-
-            {/* Klant: akkoord / afwijzen */}
-            {!isBeheerder && selectedPost.status === 'review' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <textarea
-                  value={rejectReason}
-                  onChange={e => setRejectReason(e.target.value)}
-                  placeholder="Reden voor afwijzing (optioneel)"
-                  rows={2}
-                  style={{ width: '100%', border: '1px solid var(--hairline)', borderRadius: 9, padding: 9, fontSize: 12.5, resize: 'vertical', fontFamily: 'Inter, sans-serif' }}
-                />
+              <div>
+                <label style={labelStyle}>Type</label>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={() => handleStatusChange(selectedPost, 'akkoord')} disabled={loading}
-                    style={{ flex: 1, background: 'var(--green)', color: '#fff', border: 'none', borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-                    ✓ Akkoord
-                  </button>
-                  <button onClick={() => handleStatusChange(selectedPost, 'rejected')} disabled={loading}
-                    style={{ flex: 1, background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)', borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-                    ✕ Afwijzen
-                  </button>
+                  {Object.entries(TYPE_CONFIG).map(([type, cfg]) => (
+                    <button key={type} type="button"
+                      onClick={() => setNewPost(p => ({ ...p, content_type: type }))}
+                      style={{
+                        flex: 1, padding: '10px 6px',
+                        border: `2px solid ${newPost.content_type === type ? cfg.color : 'var(--hairline)'}`,
+                        borderRadius: 10,
+                        background: newPost.content_type === type ? cfg.color + '18' : '#fff',
+                        cursor: 'pointer', fontSize: 12.5, fontWeight: 700,
+                        color: newPost.content_type === type ? cfg.color : 'var(--ink-dim)',
+                        fontFamily: 'Poppins, sans-serif', textAlign: 'center' as const,
+                      }}>
+                      <div style={{ fontSize: 20, marginBottom: 3 }}>{cfg.emoji}</div>
+                      {cfg.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
 
-            {/* Beheerder: status wissel */}
-            {isBeheerder && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {(['concept', 'review', 'akkoord', 'rejected'] as const).map(s => (
-                  <button key={s} onClick={() => handleStatusChange(selectedPost, s)}
-                    disabled={loading || selectedPost.status === s}
-                    style={{
-                      ...STATUS_STYLE[s],
-                      border: 'none', borderRadius: 8, padding: '7px 12px',
-                      fontSize: 12, fontWeight: 800, cursor: 'pointer',
-                      opacity: selectedPost.status === s ? .4 : 1,
-                    }}>
-                    {STATUS_LABELS[s]}
-                  </button>
-                ))}
+              {platformPillars.length > 0 && (
+                <div>
+                  <label style={labelStyle}>Pilaar (optioneel)</label>
+                  <select value={newPost.pillar_id}
+                    onChange={e => setNewPost(p => ({ ...p, pillar_id: e.target.value }))}
+                    style={inputStyle}>
+                    <option value="">Geen pilaar</option>
+                    {platformPillars.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label style={labelStyle}>Caption (optioneel)</label>
+                <textarea value={newPost.caption}
+                  onChange={e => setNewPost(p => ({ ...p, caption: e.target.value }))}
+                  placeholder="Tekst die bij de post hoort…" rows={3}
+                  style={{ ...inputStyle, resize: 'vertical' }} />
               </div>
-            )}
 
-            <button onClick={() => setSelectedPost(null)}
-              style={{ marginTop: 16, width: '100%', background: 'none', border: 'none', color: 'var(--ink-dim)', fontSize: 13, cursor: 'pointer' }}>
-              Sluiten
-            </button>
+              {error && <p style={{ color: 'var(--rose)', fontSize: 12, margin: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" onClick={closeModal} style={{
+                  flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink-dim)',
+                  borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                }}>
+                  Annuleren
+                </button>
+                <button type="submit" disabled={loading} style={{
+                  flex: 2, background: 'var(--purple)', color: '#fff', border: 'none',
+                  borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700,
+                  cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif',
+                }}>
+                  {loading ? 'Opslaan…' : 'Inplannen'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── VIEW MODAL ─────────────────────────────────────────────────────── */}
+      {selectedPost && !editingPost && (
+        <div onClick={closeModal} style={{ position: 'fixed', inset: 0, background: 'rgba(16,20,78,.5)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 16, padding: 26, width: '100%', maxWidth: 500, maxHeight: '90vh', overflowY: 'auto' }}>
+            {deleteConfirm ? (
+              <>
+                <h3 style={{ margin: '0 0 10px', color: 'var(--rose)', fontFamily: 'Poppins, sans-serif', fontWeight: 800 }}>Post verwijderen?</h3>
+                <p style={{ color: 'var(--ink-dim)', fontSize: 13, marginBottom: 20, fontFamily: 'Poppins, sans-serif' }}>Deze actie kan niet ongedaan worden gemaakt.</p>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button onClick={() => setDeleteConfirm(false)} style={{
+                    flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
+                    borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                  }}>Annuleren</button>
+                  <button onClick={handleDelete} disabled={loading} style={{
+                    flex: 1, background: 'var(--rose)', color: '#fff', border: 'none',
+                    borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700,
+                    cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif',
+                  }}>{loading ? '…' : 'Ja, verwijderen'}</button>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Header */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, gap: 10 }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
+                      <span style={{ fontSize: 20 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '📄'}</span>
+                      <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>
+                        {selectedPost.title}
+                      </h3>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+                      {formatDate(selectedPost.post_date)}
+                      {' · '}{selectedPost.platform === 'igfb' ? 'Instagram/Facebook' : 'TikTok'}
+                      {' · '}{TYPE_CONFIG[selectedPost.content_type]?.label ?? selectedPost.content_type}
+                    </div>
+                  </div>
+                  <span style={{
+                    ...STATUS_STYLE[selectedPost.status],
+                    fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 20,
+                    whiteSpace: 'nowrap', flexShrink: 0, fontFamily: 'Poppins, sans-serif',
+                  }}>
+                    {STATUS_LABELS[selectedPost.status]}
+                  </span>
+                </div>
+
+                {selectedPost.pillars && (
+                  <p style={{ fontSize: 12.5, color: 'var(--ink-dim)', margin: '0 0 12px', fontFamily: 'Poppins, sans-serif' }}>
+                    Pilaar: <strong style={{ color: 'var(--ink)' }}>{selectedPost.pillars.name}</strong>
+                  </p>
+                )}
+
+                {selectedPost.caption && (
+                  <div style={{ background: 'var(--gray-soft)', borderRadius: 10, padding: '11px 13px', fontSize: 13, color: 'var(--ink)', marginBottom: 14, whiteSpace: 'pre-wrap', lineHeight: 1.6, fontFamily: 'Poppins, sans-serif' }}>
+                    {selectedPost.caption}
+                  </div>
+                )}
+
+                {selectedPost.image_url && (
+                  <div style={{ marginBottom: 14 }}>
+                    <img src={selectedPost.image_url} alt="Post afbeelding"
+                      style={{ width: '100%', borderRadius: 10, maxHeight: 220, objectFit: 'cover' }} />
+                  </div>
+                )}
+
+                {selectedPost.reject_reason && (
+                  <div style={{ background: 'var(--rose-soft)', borderRadius: 10, padding: '10px 13px', fontSize: 13, color: 'var(--rose)', marginBottom: 14, fontFamily: 'Poppins, sans-serif' }}>
+                    <strong>Reden afwijzing:</strong> {selectedPost.reject_reason}
+                  </div>
+                )}
+
+                {/* Klant: goedkeuren/afwijzen */}
+                {!isBeheerder && selectedPost.status === 'review' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)}
+                      placeholder="Reden voor afwijzing (optioneel)" rows={2}
+                      style={{ width: '100%', border: '1px solid var(--hairline)', borderRadius: 9, padding: 9, fontSize: 13, resize: 'vertical', fontFamily: 'Poppins, sans-serif', boxSizing: 'border-box' }} />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button onClick={() => handleStatusChange(selectedPost, 'akkoord')} disabled={loading}
+                        style={{ flex: 1, background: 'var(--green)', color: '#fff', border: 'none', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                        ✓ Akkoord
+                      </button>
+                      <button onClick={() => handleStatusChange(selectedPost, 'rejected')} disabled={loading}
+                        style={{ flex: 1, background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)', borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif' }}>
+                        ✕ Afwijzen
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Beheerder: acties */}
+                {isBeheerder && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {/* Status wijzigen */}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {(['concept', 'review', 'akkoord', 'rejected'] as const).map(s => (
+                        <button key={s} onClick={() => handleStatusChange(selectedPost, s)}
+                          disabled={loading || selectedPost.status === s}
+                          style={{
+                            ...STATUS_STYLE[s], border: 'none', borderRadius: 8,
+                            padding: '6px 12px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
+                            opacity: selectedPost.status === s ? .35 : 1, fontFamily: 'Poppins, sans-serif',
+                          }}>
+                          {STATUS_LABELS[s]}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Afbeelding uploaden (als status akkoord en nog geen afbeelding) */}
+                    {selectedPost.status === 'akkoord' && !selectedPost.image_url && (
+                      <div style={{ border: '1.5px dashed var(--purple)', borderRadius: 12, padding: 14, background: 'var(--purple-soft)' }}>
+                        <p style={{ margin: '0 0 4px', fontSize: 13, fontWeight: 800, color: 'var(--purple-dark)', fontFamily: 'Poppins, sans-serif' }}>
+                          Afbeelding / video toevoegen
+                        </p>
+                        <p style={{ margin: '0 0 10px', fontSize: 11.5, color: 'var(--ink-dim)', fontFamily: 'Poppins, sans-serif' }}>
+                          Na uploaden wordt de post teruggestuurd voor finale goedkeuring door de klant.
+                        </p>
+                        <input type="file" ref={fileRef} accept="image/*,video/*"
+                          onChange={e => setImageFile(e.target.files?.[0] ?? null)}
+                          style={{ display: 'none' }} />
+                        {imageFile ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 12, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {imageFile.name}
+                            </span>
+                            <button onClick={handleImageUpload} disabled={loading} style={{
+                              background: 'var(--purple)', color: '#fff', border: 'none',
+                              borderRadius: 8, padding: '7px 14px', fontSize: 12, fontWeight: 700,
+                              cursor: loading ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap', fontFamily: 'Poppins, sans-serif',
+                            }}>
+                              {loading ? '…' : 'Uploaden & ter review'}
+                            </button>
+                          </div>
+                        ) : (
+                          <button onClick={() => fileRef.current?.click()} style={{
+                            background: '#fff', border: '1px solid var(--purple)', borderRadius: 8,
+                            padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
+                            color: 'var(--purple)', fontFamily: 'Poppins, sans-serif',
+                          }}>
+                            📎 Bestand kiezen
+                          </button>
+                        )}
+                        {error && <p style={{ color: 'var(--rose)', fontSize: 12, marginTop: 6, marginBottom: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
+                      </div>
+                    )}
+
+                    {/* Bewerken & verwijderen */}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button onClick={() => openEdit(selectedPost)} style={{
+                        flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
+                        borderRadius: 9, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                      }}>
+                        ✏️ Bewerken
+                      </button>
+                      <button onClick={() => setDeleteConfirm(true)} style={{
+                        background: '#fff', border: '1px solid var(--rose)', color: 'var(--rose)',
+                        borderRadius: 9, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                      }}>
+                        🗑️
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <button onClick={closeModal} style={{
+                  marginTop: 16, width: '100%', background: 'none', border: 'none',
+                  color: 'var(--ink-dim)', fontSize: 13, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                }}>
+                  Sluiten
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ─── EDIT MODAL ─────────────────────────────────────────────────────── */}
+      {selectedPost && editingPost && (
+        <div onClick={closeModal} style={{ position: 'fixed', inset: 0, background: 'rgba(16,20,78,.5)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 16, padding: 26, width: '100%', maxWidth: 460, maxHeight: '90vh', overflowY: 'auto' }}>
+            <h3 style={{ margin: '0 0 20px', fontSize: 17, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>Post bewerken</h3>
+
+            <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <label style={labelStyle}>Titel</label>
+                <input required value={editingPost.title}
+                  onChange={e => setEditingPost(p => p ? { ...p, title: e.target.value } : p)}
+                  style={inputStyle} />
+              </div>
+
+              <div>
+                <label style={labelStyle}>Datum</label>
+                <input type="date" value={editingPost.post_date}
+                  onChange={e => setEditingPost(p => p ? { ...p, post_date: e.target.value } : p)}
+                  style={inputStyle} />
+              </div>
+
+              <div>
+                <label style={labelStyle}>Type</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {Object.entries(TYPE_CONFIG).map(([type, cfg]) => (
+                    <button key={type} type="button"
+                      onClick={() => setEditingPost(p => p ? { ...p, content_type: type } : p)}
+                      style={{
+                        flex: 1, padding: '9px 6px',
+                        border: `2px solid ${editingPost.content_type === type ? cfg.color : 'var(--hairline)'}`,
+                        borderRadius: 10,
+                        background: editingPost.content_type === type ? cfg.color + '18' : '#fff',
+                        cursor: 'pointer', fontSize: 12.5, fontWeight: 700,
+                        color: editingPost.content_type === type ? cfg.color : 'var(--ink-dim)',
+                        fontFamily: 'Poppins, sans-serif', textAlign: 'center' as const,
+                      }}>
+                      <div style={{ fontSize: 18, marginBottom: 2 }}>{cfg.emoji}</div>
+                      {cfg.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {pillars.filter(p => p.platform === selectedPost.platform).length > 0 && (
+                <div>
+                  <label style={labelStyle}>Pilaar</label>
+                  <select value={editingPost.pillar_id}
+                    onChange={e => setEditingPost(p => p ? { ...p, pillar_id: e.target.value } : p)}
+                    style={inputStyle}>
+                    <option value="">Geen pilaar</option>
+                    {pillars.filter(p => p.platform === selectedPost.platform).map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label style={labelStyle}>Status</label>
+                <select value={editingPost.status}
+                  onChange={e => setEditingPost(p => p ? { ...p, status: e.target.value } : p)}
+                  style={inputStyle}>
+                  <option value="concept">Concept</option>
+                  <option value="review">Ter goedkeuring</option>
+                  <option value="akkoord">Akkoord</option>
+                  <option value="rejected">Afgewezen</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={labelStyle}>Caption</label>
+                <textarea value={editingPost.caption}
+                  onChange={e => setEditingPost(p => p ? { ...p, caption: e.target.value } : p)}
+                  rows={3} style={{ ...inputStyle, resize: 'vertical' }} />
+              </div>
+
+              {error && <p style={{ color: 'var(--rose)', fontSize: 12, margin: 0, fontFamily: 'Poppins, sans-serif' }}>{error}</p>}
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" onClick={() => setEditingPost(null)} style={{
+                  flex: 1, background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
+                  borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'Poppins, sans-serif',
+                }}>
+                  Annuleren
+                </button>
+                <button type="submit" disabled={loading} style={{
+                  flex: 2, background: 'var(--purple)', color: '#fff', border: 'none',
+                  borderRadius: 9, padding: '11px', fontSize: 13, fontWeight: 700,
+                  cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? .6 : 1, fontFamily: 'Poppins, sans-serif',
+                }}>
+                  {loading ? 'Opslaan…' : 'Wijzigingen opslaan'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

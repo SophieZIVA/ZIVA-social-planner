@@ -20,11 +20,16 @@ export default async function KlantKalenderPage({ params }: Props) {
   const { data: org } = await supabase.from('organizations').select('id, name').eq('id', id).single()
   if (!org) notFound()
 
-  const { data: posts } = await supabase
-    .from('posts')
-    .select('*, pillars(name)')
-    .eq('organization_id', id)
-    .order('post_date')
+  const [{ data: posts }, { data: pillars }] = await Promise.all([
+    supabase.from('posts')
+      .select('id, post_date, title, platform, content_type, status, caption, reject_reason, image_url, pillar_id, pillars(name)')
+      .eq('organization_id', id)
+      .order('post_date'),
+    supabase.from('pillars')
+      .select('id, name, platform')
+      .eq('organization_id', id)
+      .order('position'),
+  ])
 
   return (
     <div style={{ display: 'flex' }}>
@@ -32,35 +37,41 @@ export default async function KlantKalenderPage({ params }: Props) {
 
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ background: 'var(--card)', borderBottom: '1px solid var(--hairline)', padding: '20px 32px' }}>
-          <div style={{ fontSize: 12, color: 'var(--purple)', fontWeight: 700, marginBottom: 6, cursor: 'pointer' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
             <Link href="/klanten" style={{ color: 'var(--purple)', textDecoration: 'none' }}>← Klanten</Link>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
             <div>
-              <h1 style={{ margin: 0, fontSize: 26, color: 'var(--ink)' }}>{org.name}</h1>
-              <div style={{ fontSize: 13, color: 'var(--ink-dim)', marginTop: 4 }}>Kalender, contentpilaren en status</div>
+              <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, color: 'var(--ink)', fontFamily: 'Poppins, sans-serif' }}>{org.name}</h1>
+              <div style={{ fontSize: 13, color: 'var(--ink-dim)', marginTop: 4 }}>Social kalender</div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <Link href={`/klanten/${id}/pilaren`} style={{
                 background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
                 borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700,
-                textDecoration: 'none',
+                textDecoration: 'none', fontFamily: 'Poppins, sans-serif',
               }}>
                 Pilaren
               </Link>
-              <Link href={`/klanten/${id}/kalender/nieuw`} style={{
-                background: 'var(--purple)', color: '#fff', borderRadius: 9,
-                padding: '10px 16px', fontSize: 13, fontWeight: 700,
-                textDecoration: 'none',
+              <Link href={`/klanten/${id}/gebruikers`} style={{
+                background: '#fff', border: '1px solid var(--hairline)', color: 'var(--ink)',
+                borderRadius: 9, padding: '10px 16px', fontSize: 13, fontWeight: 700,
+                textDecoration: 'none', fontFamily: 'Poppins, sans-serif',
               }}>
-                + Post inplannen
+                Gebruikers
               </Link>
             </div>
           </div>
         </div>
 
         <div style={{ padding: '26px 32px 80px' }}>
-          <PostenKalender posts={posts ?? []} organizationId={id} isBeheerder={true} />
+          <PostenKalender
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            posts={(posts ?? []) as any}
+            organizationId={id}
+            isBeheerder={true}
+            pillars={pillars ?? []}
+          />
         </div>
       </div>
     </div>
