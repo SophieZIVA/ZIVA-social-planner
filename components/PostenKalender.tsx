@@ -124,6 +124,11 @@ const HOLIDAYS: Record<string, string> = {
   '2027-12-31': 'Oud & Nieuw 🎆',
 }
 
+function isVideo(src: string, file?: File | null): boolean {
+  if (file) return file.type.startsWith('video/')
+  return /\.(mp4|mov|avi|webm|mkv|m4v)$/i.test(src)
+}
+
 const inputStyle = {
   width: '100%', border: '1px solid var(--hairline)', borderRadius: 9,
   padding: '9px 11px', fontSize: 13, color: 'var(--ink)',
@@ -288,13 +293,31 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
     }).eq('id', selectedPost.id)
     if (saveErr) { setError(saveErr.message); setLoading(false); return }
 
+    let newImageUrl = selectedPost.image_url
     if (viewImageFile) {
       const url = await uploadFile(viewImageFile, selectedPost.id)
-      if (url) await supabase.from('posts').update({ image_url: url }).eq('id', selectedPost.id)
+      if (url) {
+        await supabase.from('posts').update({ image_url: url }).eq('id', selectedPost.id)
+        newImageUrl = url
+      }
     }
 
+    // Go back to view modal with updated data — don't close
+    setSelectedPost(prev => prev ? {
+      ...prev,
+      title: editingPost.title,
+      content_type: editingPost.content_type,
+      pillar_id: editingPost.pillar_id || null,
+      caption: editingPost.caption || null,
+      post_date: editingPost.post_date,
+      status: editingPost.status,
+      image_url: newImageUrl,
+    } : prev)
+    setCaptionEdit(editingPost.caption || '')
+    setEditingPost(null)
+    setViewFile(null)
     setLoading(false)
-    closeModal(); router.refresh()
+    router.refresh()
   }
 
   const handleDelete = async () => {
@@ -313,7 +336,15 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
       image_url: url,
       ...(sendToReview ? { status: 'review' } : {}),
     }).eq('id', selectedPost.id)
-    setLoading(false); closeModal(); router.refresh()
+    setLoading(false)
+    if (sendToReview) {
+      closeModal(); router.refresh()
+    } else {
+      // Stay in modal — update local post so preview keeps showing the uploaded media
+      setSelectedPost(prev => prev ? { ...prev, image_url: url } : prev)
+      setViewFile(null)
+      router.refresh()
+    }
   }
 
   const handleSendForReview = async () => {
@@ -363,17 +394,6 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
     })
     setViewFile(null)
   }
-
-  const isVideoSrc = (src: string | null | undefined, file?: File | null): boolean => {
-    if (file) return file.type.startsWith('video/')
-    if (!src) return false
-    return /\.(mp4|mov|avi|webm|mkv|m4v)$/i.test(src)
-  }
-
-  const MediaEl = ({ src, style }: { src: string; style: React.CSSProperties }) =>
-    isVideoSrc(src, viewImageFile)
-      ? <video src={src} autoPlay muted loop playsInline style={style} />
-      : <img src={src} alt="" style={style} />
 
   const formatDate = (iso: string) =>
     new Date(iso + (iso.length === 10 ? 'T12:00:00' : '')).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -911,7 +931,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                   {/* Image area */}
                   <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#efefef', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     {(viewImagePreview || selectedPost.image_url) ? (
-                      <MediaEl src={viewImagePreview ?? selectedPost.image_url!} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      (() => { const src = viewImagePreview ?? selectedPost.image_url!; return isVideo(src, viewImageFile) ? <video key={src} src={src} autoPlay muted loop playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> })()
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: '#8e8e8e' }}>
                         <span style={{ fontSize: 32 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🖼️'}</span>
@@ -938,7 +958,7 @@ export default function PostenKalender({ posts, organizationId, isBeheerder, pil
                 /* ── TikTok card ── */
                 <div style={{ width: 220, height: 390, borderRadius: 14, overflow: 'hidden', position: 'relative', background: '#111', boxShadow: '0 4px 24px rgba(0,0,0,.5)' }}>
                   {(viewImagePreview || selectedPost.image_url) ? (
-                    <MediaEl src={viewImagePreview ?? selectedPost.image_url!} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} />
+                    (() => { const src = viewImagePreview ?? selectedPost.image_url!; return isVideo(src, viewImageFile) ? <video key={src} src={src} autoPlay muted loop playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} /> : <img src={src} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .8 }} /> })()
                   ) : (
                     <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#111' }}>
                       <span style={{ fontSize: 40 }}>{TYPE_CONFIG[selectedPost.content_type]?.emoji ?? '🎥'}</span>
